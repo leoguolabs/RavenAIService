@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { KeyRound, MessageCircleQuestion, Save, Search, ShieldCheck, UserRound } from 'lucide-vue-next'
+import { KeyRound, MessageCircleQuestion, Save, Search, ShieldCheck, Store, UserRound } from 'lucide-vue-next'
 import { useAppStore } from '@/stores/app'
 import { useUserStore } from '@/stores/user'
 import { useChatSessionStore } from '@/stores/chatSession'
@@ -919,6 +919,11 @@ const handleUserLogout = () => {
               {{ t('workbench.bugFixes') }}
               <span class="rw-kbd-right">/bug-fixes</span>
             </button>
+            <RouterLink v-if="isLoggedIn" class="rw-user-menu-item" to="/mcp-store" @click="showUserMenu = false">
+              <Store :size="14" class="rw-menu-leading" aria-hidden="true" />
+              {{ t('adminNav.mcpCatalog') }}
+              <span class="rw-kbd-right">/mcp-store</span>
+            </RouterLink>
             <button
               type="button"
               class="rw-user-menu-item"

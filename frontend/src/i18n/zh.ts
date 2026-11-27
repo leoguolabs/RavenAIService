@@ -2065,6 +2065,8 @@ export default {
     docTitleSuffix: ' - Raven智能测试平台'
   },
   mcpCatalog: {
+    download: '下载',
+    signIn: '登录后可查看 MCP 商店。',
     bundle: 'MCP 发布包（ZIP）',
     publish: '发布',
     published: '已发布 {name} {version}',

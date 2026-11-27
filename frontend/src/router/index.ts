@@ -64,6 +64,12 @@ const routes: RouteRecordRaw[] = [
         props: true,
       },
       {
+        path: 'mcp-store',
+        name: 'McpStore',
+        component: () => import('../views/McpStore.vue'),
+        meta: { title: i18n.global.t('adminNav.mcpCatalog') },
+      },
+      {
         path: 'bug-fixes',
         name: 'BugFixList',
         component: () => import('../views/BugFixList.vue'),

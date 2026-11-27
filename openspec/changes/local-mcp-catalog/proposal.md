@@ -6,7 +6,7 @@ RavenClient currently relies on a device-hosted HTTP MCP for LX10 tools. Test st
 
 - Run the LX10 tool and resource catalog as a local stdio MCP, with workstation UDP, local FTP, and explicit access to device files and processes.
 - Publish immutable MCP releases in RavenAIService. RavenClient discovers compatible releases, installs them locally, and automatically fetches newer versions.
-- Open the catalog from the account menu. Replace the external market in MCP Settings with the RavenAIService catalog entry.
+- Open the catalog from the RavenAIService workbench account menu. Replace the external market in MCP Settings with the RavenAIService catalog entry.
 - **BREAKING** Remove the default LX10 HTTP server from fresh and existing desktop settings.
 
 ## Capabilities

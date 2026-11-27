@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RefreshCw, Upload } from 'lucide-vue-next'
+import { Download, RefreshCw, Upload } from 'lucide-vue-next'
+import { userToken } from '@/api/user'
+import { downloadFile } from '@/utils'
 import { adminToken } from '@/api/admin'
 import { API_BASE_URL } from '@/api'
 import { getActiveLocale, LOCALE_HEADER } from '@/i18n/runtime'
@@ -16,6 +18,7 @@ interface Release {
   release_notes: string
 }
 
+const props = withDefaults(defineProps<{ workbench?: boolean; canPublish?: boolean }>(), { canPublish: true })
 const { t, locale } = useI18n()
 const releases = ref<Release[]>([])
 const fileInput = ref<HTMLInputElement>()
@@ -24,9 +27,11 @@ const error = ref('')
 const published = ref('')
 
 async function request<T>(body?: FormData): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}/admin/mcp-catalog/releases`, {
+  const endpoint = props.workbench && !body ? '/api/v1/mcp-catalog' : '/admin/mcp-catalog/releases'
+  const token = props.workbench ? userToken.get() : adminToken.get()
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
     method: body ? 'POST' : 'GET',
-    headers: { Authorization: `Bearer ${adminToken.get() || ''}`, [LOCALE_HEADER]: getActiveLocale() },
+    headers: { Authorization: `Bearer ${token || ''}`, [LOCALE_HEADER]: getActiveLocale() },
     body,
     cache: 'no-store',
   })
@@ -69,6 +74,21 @@ async function publish() {
   }
 }
 
+async function download(release: Release) {
+  busy.value = true
+  error.value = ''
+  try {
+    const url = `${API_BASE_URL}/api/v1/mcp-catalog/${release.id}/${release.target}/${release.version}/download`
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${userToken.get()}` } })
+    if (!response.ok) throw new Error(t('mcpCatalog.requestError'))
+    downloadFile(await response.blob(), `${release.id}-${release.target}-${release.version}.zip`)
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : t('mcpCatalog.requestError')
+  } finally {
+    busy.value = false
+  }
+}
+
 onMounted(refresh)
 </script>
 
@@ -81,7 +101,7 @@ onMounted(refresh)
         {{ t('common.refresh') }}
       </button>
     </div>
-    <form class="mcp-catalog-form" @submit.prevent="publish">
+    <form v-if="canPublish" class="mcp-catalog-form" @submit.prevent="publish">
       <label>
         <span>{{ t('mcpCatalog.bundle') }}</span>
         <input ref="fileInput" type="file" accept=".zip,application/zip" required :disabled="busy" />
@@ -93,8 +113,8 @@ onMounted(refresh)
     </form>
     <p v-if="error" role="alert" class="mcp-catalog-error">{{ error }}</p>
     <p v-if="published" role="status">{{ published }}</p>
-    <p v-if="!releases.length" class="mcp-catalog-muted">{{ t('mcpCatalog.empty') }}</p>
-    <ul v-else class="mcp-catalog-list" :aria-label="t('mcpCatalog.releases')">
+    <p v-if="!busy && !error && !releases.length" class="mcp-catalog-muted">{{ t('mcpCatalog.empty') }}</p>
+    <ul v-if="releases.length" class="mcp-catalog-list" :aria-label="t('mcpCatalog.releases')">
       <li v-for="release in releases" :key="`${release.id}-${release.target}-${release.version}`">
         <div>
           <strong>{{ release.name }}</strong>
@@ -103,6 +123,9 @@ onMounted(refresh)
         </div>
         <div class="mcp-catalog-version">
           <code>{{ release.version }}</code>
+          <button v-if="workbench" class="mcp-catalog-button" type="button" :disabled="busy" @click="download(release)">
+            <Download :size="14" aria-hidden="true" />{{ t('mcpCatalog.download') }}
+          </button>
           <time :datetime="release.published_at">{{ new Date(release.published_at).toLocaleDateString(locale) }}</time>
         </div>
       </li>

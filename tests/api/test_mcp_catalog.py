@@ -93,6 +93,10 @@ def test_published_releases_are_signed_platform_specific_and_immutable(catalog_c
     compatible = client.get(ENDPOINT, params={"target": TARGET}, headers=auth["user"])
     assert compatible.status_code == 200
     assert [entry["version"] for entry in compatible.json()] == ["1.10.0"]
+    visible = client.get(ENDPOINT, headers=auth["user"])
+    assert {(entry["target"], entry["version"]) for entry in visible.json()} == {
+        (TARGET, "1.10.0"), ("win32-x64", "2.0.0")
+    }
     download = client.get(f"{ENDPOINT}/lx10-satellite/{TARGET}/1.10.0/download", headers=auth["user"])
     assert download.status_code == 200
     assert download.content == published_payloads["1.10.0"]

@@ -41,7 +41,7 @@ def publish_bundle(catalog: Catalog, locale: Locale, file: Annotated[UploadFile,
 
 
 @client_router.get("", response_model=list[McpRelease])
-def list_compatible_releases(catalog: Catalog, target: Annotated[Target, Query()]) -> list[McpRelease]:
+def list_compatible_releases(catalog: Catalog, target: Annotated[Target | None, Query()] = None) -> list[McpRelease]:
     return catalog.list_releases(target, latest=True)
 
 

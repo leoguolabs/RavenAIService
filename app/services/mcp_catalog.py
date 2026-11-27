@@ -104,10 +104,10 @@ class McpCatalog:
         ]
         releases.sort(key=lambda item: tuple(map(int, item.version.split("."))), reverse=True)
         if latest:
-            by_package: dict[str, McpRelease] = {}
+            by_package: dict[tuple[str, str], McpRelease] = {}
             for release in releases:
-                by_package.setdefault(release.id, release)
-            return sorted(by_package.values(), key=lambda item: item.name.casefold())
+                by_package.setdefault((release.id, release.target), release)
+            return sorted(by_package.values(), key=lambda item: (item.name.casefold(), item.target))
         return sorted(releases, key=lambda item: (item.id, item.target))
 
     def archive(self, package_id: str, target: Target, version: str) -> Path:

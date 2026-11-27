@@ -2070,6 +2070,8 @@ export default {
     docTitleSuffix: ' - Raven AI Test Platform'
   },
   mcpCatalog: {
+    download: 'Download',
+    signIn: 'Sign in to browse the MCP Store.',
     bundle: 'MCP release bundle (ZIP)',
     publish: 'Publish',
     published: 'Published {name} {version}',

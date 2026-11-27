@@ -26,8 +26,12 @@ The desktop SHALL synchronize managed packages from the configured RavenAIServic
 
 ### Requirement: Use RavenAIService marketplace discovery
 
-The desktop SHALL expose the MCP Store in the lower-left account menu and link to the same catalog from MCP Settings.
+RavenAIService SHALL expose the MCP Store in the workbench’s lower-left username menu alongside Bug fixes. Signed-in users SHALL see the latest release per package and platform. Global admins SHALL also be able to publish. Desktop MCP Settings SHALL show compatible packages and local installation states.
 
 #### Scenario: An operator opens MCP discovery
-- **WHEN** the operator selects MCP Store from the account menu or settings
-- **THEN** the client shows the signed-in service's catalog and the local installation states
+- **WHEN** a signed-in operator selects MCP Store in the web workbench username menu
+- **THEN** the workbench opens its catalog and the operator can download a published native package
+
+#### Scenario: A desktop starts without a catalog release
+- **WHEN** an operator activates LX10 on a fresh or migrated desktop with an empty or unreachable catalog
+- **THEN** RavenClient starts the included native stdio server and lists its tools

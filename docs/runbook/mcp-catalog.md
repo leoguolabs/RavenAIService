@@ -1,6 +1,6 @@
 # RavenClient MCP Store
 
-Global administrators publish workstation MCP packages under **Admin → MCP Store**. Build one ZIP for each supported operating system and architecture. The client installs the LX10 package automatically on sign-in once a compatible release is available. Operators install other packages from their account menu or from MCP Settings.
+Open **RavenAIService → lower-left username → MCP Store** to browse and download published packages. Global administrators can publish from that page or from **Admin → MCP Store**. RavenClient includes the native LX10 server and checks for newer compatible releases on sign-in. Use **RavenClient → Settings → MCP → MCP Store** to manage local installations.
 
 ## Prepare a release
 
@@ -8,7 +8,7 @@ Build the LX10 package on the target system from `RavenClient/src/main/mcpServer
 
 ```sh
 python -m pip install -r requirements_desktop.txt
-python build_desktop_bundle.py --version 1.0.0 --output lx10-desktop-1.0.0.zip
+python build_desktop_bundle.py --version 1.0.3 --output lx10-desktop-1.0.3.zip
 ```
 
 A package contains a UTF-8 `manifest.json` and a self-contained executable named `server` or `server.exe` on Windows. The process must speak MCP over stdin and stdout and send diagnostic logs to stderr. The manifest uses `format: 1`, a lower-case package `id`, a numeric `MAJOR.MINOR.PATCH` version, a `target` such as `darwin-arm64`, and a display `name`. Optional fields include `description` and `release_notes`.
@@ -25,4 +25,4 @@ Use HTTPS for a network catalog, or sign releases if RavenAIService uses HTTP on
 
 Run the LX10 network fixtures with `python -m pytest test_desktop_mcp_e2e.py`. Set `LX10_MCP_E2E_EXECUTABLE` to the extracted native `server` to exercise the packaged runtime.
 
-The RavenClient Playwright test `tests/e2e/mcp-catalog.spec.ts` requires a fresh loopback RavenAIService, a native LX10 ZIP, and a built desktop client. Set `RAVEN_MCP_E2E_SERVICE_URL` and `RAVEN_MCP_E2E_BUNDLE`, plus `RAVEN_MCP_E2E_ADMIN_USERNAME` and `RAVEN_MCP_E2E_ADMIN_PASSWORD` for the test admin. Run `yarn test:e2e tests/e2e/mcp-catalog.spec.ts`. The fixture publishes test versions, creates an operator account, and exercises the account menu, legacy migration, local UDP, FTP with a named account, automatic synchronization, and rejection of an executable that fails startup.
+The RavenClient Playwright test `tests/e2e/mcp-catalog.spec.ts` requires a fresh loopback RavenAIService, a native LX10 ZIP, and a built desktop client. Set `RAVEN_MCP_E2E_SERVICE_URL` and `RAVEN_MCP_E2E_BUNDLE`, plus `RAVEN_MCP_E2E_ADMIN_USERNAME` and `RAVEN_MCP_E2E_ADMIN_PASSWORD` for the test admin. To exercise the packaged application, set `RAVEN_MCP_E2E_CLIENT_EXECUTABLE` to its binary (on macOS, `Raven.app/Contents/MacOS/Raven`). Run `yarn test:e2e tests/e2e/mcp-catalog.spec.ts`. The fixture verifies the bundled tools before sign-in, publishes test versions, creates an operator account, and exercises desktop MCP Settings, legacy migration, UDP, FTP with a named account, automatic updates, and recovery after a new executable fails startup.
