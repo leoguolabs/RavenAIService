@@ -2,12 +2,14 @@
 Archive extraction tool with safe decompression and nested archive handling.
 Outputs tree/XML to support AI log analysis decisions.
 """
+import codecs
 import os
+import re
 import tarfile
 import zipfile
 import uuid
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Union
+from typing import BinaryIO, Dict, List, Optional, Tuple, Union
 
 from app.config import settings
 from app.agents.xml_utils import wrap_file_list, wrap_metadata, wrap_document
@@ -15,7 +17,7 @@ from app.tools.fs_tools import safe_listdir
 
 SUPPORTED_ARCHIVE_EXTS = {".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".tar", ".zip", ".7z", ".rar"}
 
-# Plain-text log formats that can be analyzed directly without decompression.
+# Legacy log suffixes that may also identify renamed archives.
 SUPPORTED_TEXT_EXTS = {
     ".log", ".txt", ".out", ".err", ".trace", ".json", ".xml", ".csv", ".tsv",
     ".md", ".markdown", ".ini", ".cfg", ".conf", ".yaml", ".yml", ".toml", ".properties",
@@ -93,52 +95,65 @@ def guess_archive_type(path: str) -> Optional[str]:
     return None
 
 
-def looks_like_text(path: str, *, sample_size: int = 8192) -> bool:
-    """Heuristic, content-based check for whether ``path`` is a plain-text file.
+# Allow terminal escape sequences and whitespace in decoded logs.
+_TEXT_CONTROLS = re.compile(r"[\x00-\x06\x0e-\x1a\x1c-\x1f\x7f-\x84\x86-\x9f]")
+_BINARY_HEADERS = (b"%PDF-", b"GIF87a", b"GIF89a", b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")
+_TEXT_CHUNK_SIZE = 256 * 1024
 
-    A leading sample is treated as text when it is empty, carries no NUL byte,
-    does not start with a known archive/compression magic, and decodes as UTF-8
-    (tolerating a multi-byte sequence truncated at the sample boundary). This is
-    deliberately conservative: binary blobs and compressed archives are rejected
-    so they are never copied in verbatim as if they were logs.
-    """
+
+def _wide_text_encoding(header: bytes) -> Optional[str]:
+    # UTF-32 LE shares its first two BOM bytes with UTF-16 LE.
+    if header.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
+        return "utf-32"
+    if header.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return "utf-16"
+    if b"\0" not in header:
+        return None
+    # A BOM-less file may start with Chinese text. Look anywhere in the
+    # header for aligned ASCII code units (a timestamp or line ending).
+    for width in (4, 2):
+        padding = b"\x00" * (width - 1)
+        for endian, pattern in (("le", b"[\t-\r -~]" + padding), ("be", padding + b"[\t-\r -~]")):
+            run = re.compile(b"(?:" + pattern + b"){2,}")
+            if any(match.start() % width == 0 for match in run.finditer(header)):
+                return f"utf-{width * 8}-{endian}"
+            if len(header) == width and re.fullmatch(pattern, header):
+                return f"utf-{width * 8}-{endian}"
+    return None
+
+
+def is_text_stream(stream: BinaryIO) -> bool:
+    """Check log content in bounded chunks, including data after a text header."""
+    header = stream.read(8192)
+    if header.startswith(_BINARY_HEADERS) or any(check_archive_magic(header, ext) for ext in ARCHIVE_MAGIC):
+        return False
+    wide_encoding = _wide_text_encoding(header)
+    encodings = (wide_encoding,) if wide_encoding else ("utf-8", "gb18030", "big5", "shift_jis", "cp1252")
+    for encoding in encodings:
+        stream.seek(0)
+        decoder = codecs.getincrementaldecoder(encoding)()
+        try:
+            for chunk in iter(lambda: stream.read(_TEXT_CHUNK_SIZE), b""):
+                if _TEXT_CONTROLS.search(decoder.decode(chunk)):
+                    return False
+            return not _TEXT_CONTROLS.search(decoder.decode(b"", final=True))
+        except UnicodeDecodeError:
+            continue
+    return False
+
+
+def looks_like_text(path: str) -> bool:
     try:
-        with open(path, "rb") as f:
-            sample = f.read(sample_size)
+        with open(path, "rb") as stream:
+            return is_text_stream(stream)
     except OSError:
         return False
-    if not sample:
-        return True
-    if b"\x00" in sample:
-        return False
-    # Reject anything whose header matches a known archive/compression magic,
-    # even when it carries a text-ish extension.
-    for ext in ARCHIVE_MAGIC:
-        if check_archive_magic(sample, ext):
-            return False
-    try:
-        sample.decode("utf-8")
-        return True
-    except UnicodeDecodeError:
-        # A multi-byte UTF-8 sequence may straddle the sample boundary; retry
-        # after dropping the last few bytes before declaring it non-text.
-        try:
-            sample[:-3].decode("utf-8")
-            return True
-        except UnicodeDecodeError:
-            return False
 
 
 def detect_upload_kind(path: str) -> str:
-    """Pre-classify an uploaded file as ``"archive"``, ``"text"``,
-    ``"spreadsheet"``, ``"pcap"`` or ``"unknown"``.
-
-    Archive detection (extension + content inspection) takes precedence so a
-    text-named archive is still decompressed. Spreadsheet extensions are checked
-    before archive probing because .xlsx/.xlsm files are ZIP containers and must
-    remain intact for Excel tooling. Packet captures also go directly to their
-    reader. ``"unknown"`` covers binary blobs we can neither extract nor analyze.
-    """
+    """Recognize plain text under any name, then route supported binary formats."""
+    if looks_like_text(path):
+        return "text"
     suffix = Path(path).suffix.lower()
     if suffix in SUPPORTED_SPREADSHEET_EXTS:
         return "spreadsheet"
@@ -146,8 +161,6 @@ def detect_upload_kind(path: str) -> str:
         return "pcap"
     if guess_archive_type(path) is not None:
         return "archive"
-    if looks_like_text(path):
-        return "text"
     return "unknown"
 
 

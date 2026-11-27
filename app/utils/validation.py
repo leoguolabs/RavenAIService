@@ -2,11 +2,14 @@
 数据验证工具模块
 """
 
-import mimetypes
 import hashlib
+import os
 import re
-from typing import List, Optional, Tuple
+from pathlib import Path
+from typing import List, Tuple
+
 from fastapi import UploadFile
+from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
 from app.exceptions import (
@@ -14,46 +17,20 @@ from app.exceptions import (
     FileSizeExceededError,
     ValidationError
 )
-from app.tools.archive_tool import SUPPORTED_PACKET_CAPTURE_EXTS
+from app.tools.archive_tool import (
+    ARCHIVE_MAGIC,
+    SUPPORTED_ARCHIVE_EXTS,
+    SUPPORTED_PACKET_CAPTURE_EXTS,
+    SUPPORTED_SPREADSHEET_EXTS,
+    SUPPORTED_TEXT_EXTS,
+    check_archive_magic,
+    is_text_stream,
+)
 
 
-# 支持的日志文件类型
-SUPPORTED_LOG_EXTENSIONS = [
-    '.log', '.txt', '.out', '.err', '.trace',
-    '.json', '.xml', '.csv', '.tsv',
-    '.md', '.markdown', '.ini', '.cfg', '.conf', '.yaml', '.yml', '.toml', '.properties',
-    '.gz', '.zip', '.tar', '.bz2', '.tgz', '.rar',
-    '.xls', '.xlsx', '.xlsm',
-    *SUPPORTED_PACKET_CAPTURE_EXTS,
-]
-
-SUPPORTED_MIME_TYPES = [
-    'text/plain',
-    'text/markdown',
-    'text/x-markdown',
-    'application/yaml',
-    'application/x-yaml',
-    'text/yaml',
-    'text/x-yaml',
-    'application/toml',
-    'text/x-toml',
-    'application/vnd.ms-excel',
-    'text/csv',
-    'application/json',
-    'application/xml',
-    'text/xml',
-    'application/gzip',
-    'application/zip',
-    'application/vnd.rar',
-    'application/x-rar-compressed',
-    'application/x-tar',
-    'application/x-bzip2',
-    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    'application/vnd.ms-excel.sheet.macroEnabled.12',
-    'application/vnd.tcpdump.pcap',
-    'application/x-pcap',
-    'application/octet-stream'  # 允许二进制文件，但会进一步验证扩展名
-]
+BINARY_LOG_EXTENSIONS = tuple(sorted(
+    SUPPORTED_ARCHIVE_EXTS | SUPPORTED_SPREADSHEET_EXTS | set(SUPPORTED_PACKET_CAPTURE_EXTS) | {".gz", ".bz2"}
+))
 
 # 文件名安全字符正则。\w 在 Python 3 中按 Unicode 匹配字母和数字，
 # 因此可以安全接受中文等本地化文件名；空白只允许普通半角空格，
@@ -69,8 +46,6 @@ class FileValidator:
     
     def __init__(self):
         self.max_file_size = settings.max_file_size
-        self.supported_extensions = SUPPORTED_LOG_EXTENSIONS
-        self.supported_mime_types = SUPPORTED_MIME_TYPES
 
     async def validate_upload_file(self, file: UploadFile) -> Tuple[bool, str]:
         """
@@ -93,8 +68,11 @@ class FileValidator:
     async def validate_upload_file_or_raise(self, file: UploadFile) -> None:
         """Keep typed validation errors for callers that return actionable feedback."""
         self._validate_filename(file.filename)
-        self._validate_file_type(file.filename, file.content_type)
         await self._validate_file_size(file)
+        try:
+            await self._validate_file_type(file)
+        finally:
+            await file.seek(0)
 
     def _validate_filename(self, filename: str):
         """验证文件名"""
@@ -116,39 +94,29 @@ class FileValidator:
         if '..' in filename or '/' in filename or '\\' in filename:
             raise ValidationError("文件名不能包含路径分隔符")
 
-    def _validate_file_type(self, filename: str, content_type: str):
-        """验证文件类型"""
-        # 获取文件扩展名
-        if '.' not in filename:
-            raise UnsupportedFileTypeError("unknown", self.supported_extensions)
-        
-        filename_lower = filename.lower()
-        
-        # 检查是否为.tar.gz格式
-        if filename_lower.endswith('.tar.gz'):
-            # .tar.gz格式是支持的
+    async def _validate_file_type(self, file: UploadFile) -> None:
+        filename = file.filename.lower()
+        if filename.endswith(BINARY_LOG_EXTENSIONS):
             return
-        
-        # 检查普通扩展名
-        extension = '.' + filename.split('.')[-1].lower()
-        
-        # 验证扩展名
-        if extension not in self.supported_extensions:
-            raise UnsupportedFileTypeError(extension, self.supported_extensions)
-        
-        # 验证MIME类型（如果提供）
-        if content_type and content_type not in self.supported_mime_types:
-            # 尝试根据文件名推断MIME类型
-            guessed_type, _ = mimetypes.guess_type(filename)
-            if guessed_type and guessed_type not in self.supported_mime_types:
-                raise UnsupportedFileTypeError(content_type, self.supported_mime_types)
+
+        extension = Path(filename).suffix
+        if extension in SUPPORTED_TEXT_EXTS:
+            # 历史日志包有时使用 .log 等文本后缀，工作区会按压缩格式解包。
+            header = await file.read(512)
+            if any(check_archive_magic(header, ext) for ext in ARCHIVE_MAGIC):
+                return
+            await file.seek(0)
+        if await run_in_threadpool(is_text_stream, file.file):
+            return
+
+        raise UnsupportedFileTypeError(extension or "unknown", ["任意后缀的纯文本", *BINARY_LOG_EXTENSIONS])
 
     async def _validate_file_size(self, file: UploadFile):
         """优先使用 multipart 解析器累计的文件大小。"""
         await file.seek(0)
         file_size = file.size
         if file_size is None:
-            file_size = len(await file.read())
+            file_size = await run_in_threadpool(file.file.seek, 0, os.SEEK_END)
             await file.seek(0)
 
         if file_size > self.max_file_size:

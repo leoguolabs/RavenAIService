@@ -33,7 +33,7 @@ from app.exceptions import (
     FileNotFoundError, FileUploadError, StorageError,
     FileProcessingError, BatchOperationError
 )
-from app.tools.archive_tool import SUPPORTED_PACKET_CAPTURE_EXTS
+from app.tools.archive_tool import SUPPORTED_PACKET_CAPTURE_EXTS, check_archive_magic
 from app.utils.validation import file_validator
 from app.utils.storage_utils import ensure_free_space
 import glob
@@ -1936,6 +1936,11 @@ class LogService(BaseCRUDService[LogRecord]):
             # 抓包文件名也可能含有 stack，但无需协议栈日志解压。
             filename = log_record.original_filename.lower()
             if "stack" in filename and Path(filename).suffix not in SUPPORTED_PACKET_CAPTURE_EXTS:
+                # The protocol-stack worker opens gzip archives. A standalone
+                # text log such as stack.log.doing can also match the name.
+                with open(log_record.file_path, "rb") as stream:
+                    if not check_archive_magic(stream.read(2), ".tar.gz"):
+                        return
                 logger.info(f"LogService - 检测到协议栈日志，准备启动处理任务: {log_record.original_filename}")
                 # 动态导入避免循环导入
                 from app.tasks.log_processing import process_protocol_stack_log

@@ -1,9 +1,10 @@
 """Upload contracts: real multipart/SSE rejection and accepted workspace files."""
 
+import gzip
 import io
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi import FastAPI, UploadFile
@@ -17,17 +18,32 @@ from app.utils.validation import FileValidator, file_validator
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("extension,mime", [
-    ("md", "text/markdown"), ("markdown", "text/x-markdown"),
-    ("ini", "application/octet-stream"), ("cfg", "text/plain"),
-    ("conf", "text/plain"), ("yaml", "application/yaml"),
-    ("yml", "text/yaml"), ("toml", "application/toml"),
-    ("properties", "text/plain"), ("MD", "text/markdown"),
+@pytest.mark.parametrize("filename,mime,encoding", [
+    ("log.doing", "application/octet-stream", "utf-8"),
+    ("messages.1", None, "gb18030"),
+    ("syslog", "application/octet-stream", "utf-16"),
+    ("trace.custom", "text/plain", "utf-16-le"),
+    ("README", None, "utf-32"),
+    ("device.pdf", "application/pdf", "utf-8"),
+    ("device.zip", "application/zip", "utf-8"),
+    ("device.xlsx", "application/octet-stream", "utf-8"),
+    ("device.pcap", "application/octet-stream", "utf-8"),
+    ("配置.md", "text/markdown", "utf-8"),
+    ("配置.markdown", "text/x-markdown", "utf-8"),
+    ("配置.ini", "application/octet-stream", "utf-8"),
+    ("配置.cfg", "text/plain", "utf-8"),
+    ("配置.conf", "text/plain", "utf-8"),
+    ("配置.yml", "text/yaml", "utf-8"),
+    ("配置.toml", "application/toml", "utf-8"),
+    ("配置.properties", "text/plain", "utf-8"),
+    ("配置.MD", "text/markdown", "utf-8"),
+    ("配置.yaml", "application/yaml", "utf-8"),
 ])
-async def test_text_attachment_passes_validation_and_reaches_workspace(tmp_path, extension, mime):
-    payload = "# 测试要点\nmode = test\n".encode()
-    filename = f"测试配置.{extension}"
-    upload = UploadFile(filename=filename, file=io.BytesIO(payload), headers=Headers({"content-type": mime}))
+async def test_text_attachment_passes_validation_and_reaches_workspace(tmp_path, filename, mime, encoding):
+    payload = "设备已连接 INFO 200\n".encode(encoding)
+    upload = UploadFile(
+        filename=filename, file=io.BytesIO(payload), headers=Headers({"content-type": mime} if mime else {}),
+    )
     assert await FileValidator().validate_upload_file(upload) == (True, "")
     # Validation must rewind the stream for the actual save operation.
     source = tmp_path / filename
@@ -98,14 +114,19 @@ def upload_client(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("locale", ["zh", "en"])
-@pytest.mark.parametrize("filename,mime", [("report.pdf", "application/pdf"), ("capture.pcap1", "application/octet-stream"), ("README", "text/plain")])
-def test_multipart_unknown_format_returns_actionable_sse_before_any_save(upload_client, locale, filename, mime):
+@pytest.mark.parametrize("filename,mime,payload", [
+    ("report.pdf", "application/pdf", b"%PDF-1.7\n1 0 obj\n"),
+    ("capture.pcap1", "application/octet-stream", bytes.fromhex("d4c3b2a1 02000400")),
+    ("log.doing", "text/plain", b"INFO running\n" * 2048 + b"\0\x01"),
+    ("README", "text/plain", b"\x00\x01\xff"),
+])
+def test_multipart_unknown_format_returns_actionable_sse_before_any_save(upload_client, locale, filename, mime, payload):
     client, create_context, service = upload_client
     response = client.post(
         "/ai-chat/log-analysis/stream",
         headers={"X-App-Locale": locale},
         data={"message": "检查覆盖率", "remember": "false"},
-        files=[("files", ("test.md", b"# checklist", "text/markdown")), ("files", (filename, b"unsupported", mime))],
+        files=[("files", ("test.md", b"# checklist", "text/markdown")), ("files", (filename, payload, mime))],
     )
     assert response.status_code == 200
     assert "text/event-stream" in response.headers["content-type"]
@@ -115,7 +136,7 @@ def test_multipart_unknown_format_returns_actionable_sse_before_any_save(upload_
     assert error["reason"] == "unsupported_format"
     assert error["filename"] == filename
     assert filename in error["message"]
-    assert all(ext in error["message"] for ext in (".md", ".xls", ".pcap", ".pcap0"))
+    assert ("任意后缀" if locale == "zh" else "any or no extension") in error["message"]
     assert ("尚未保存" if locale == "zh" else "No files in this batch were saved") in error["message"]
     assert "准备日志分析工作区时遇到了问题" not in error["message"]
     create_context.assert_not_awaited()
@@ -135,3 +156,22 @@ def test_known_validation_failures_remain_specific(upload_client, monkeypatch, f
     assert filename in events[-1]["message"]
     assert detail in events[-1]["message"]
     create_context.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("is_gzip", [False, True])
+async def test_stack_upload_only_queues_compressed_logs(tmp_path, monkeypatch, is_gzip):
+    from app.services.log_service import log_service
+    from app.tasks.log_processing import process_protocol_stack_log
+
+    path = tmp_path / ("stack.tar.gz" if is_gzip else "stack.log.doing")
+    payload = b"INFO stack started"
+    path.write_bytes(gzip.compress(payload) if is_gzip else payload)
+    enqueue = Mock()
+    monkeypatch.setattr(process_protocol_stack_log, "apply_async", enqueue)
+    record = SimpleNamespace(id="test-log", file_path=str(path), original_filename=path.name)
+    await log_service._check_and_trigger_protocol_stack_processing(record)
+    if is_gzip:
+        enqueue.assert_called_once_with(args=["test-log"], countdown=1)
+    else:
+        enqueue.assert_not_called()

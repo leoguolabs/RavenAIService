@@ -67,7 +67,7 @@ def test_sync_source_logs_none_path_skips(tmp_path):
 
 def test_sync_source_logs_extract_failure_is_non_fatal(tmp_path):
     bad = tmp_path / "corrupt.zip"
-    bad.write_bytes(b"not a zip at all")
+    bad.write_bytes(b"PK\x03\x04truncated")
     logs_dir = bf_ws._sync_source_logs(
         tmp_path,
         bug_fix_task_id="t-4",

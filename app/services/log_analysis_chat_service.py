@@ -572,18 +572,14 @@ class LogAnalysisChatService:
         """Only expose known validation failures; never return internal exceptions."""
         filename = upload_file.filename or ("未命名文件" if locale == "zh" else "unnamed file")
         if isinstance(exc, UnsupportedFileTypeError):
-            supported = ", ".join(file_validator.supported_extensions)
-            file_type = exc.file_type
-            if file_type == "unknown":
-                file_type = "无扩展名" if locale == "zh" else "no extension"
             message = (
-                f"无法上传附件「{filename}」：不支持的文件类型（{file_type}）。"
-                f"支持的文件扩展名：{supported}。请移除该附件或转换为支持的格式后重新上传；"
+                f"无法识别附件「{filename}」的文件格式。"
+                "请上传任意后缀或无后缀的纯文本、日志压缩包、Excel 表格或 .pcap、.pcap0 抓包文件。"
                 "本批附件尚未保存，分析未启动。"
                 if locale == "zh" else
-                f'Cannot upload "{filename}": unsupported file type ({file_type}). '
-                f"Supported file extensions: {supported}. Remove this attachment or convert it "
-                "to a supported format and upload again. No files in this batch were saved; analysis has not started."
+                f'Cannot recognize the file format of "{filename}". '
+                "Upload plain text with any or no extension, a log archive, an Excel spreadsheet, or a "
+                ".pcap or .pcap0 capture. No files in this batch were saved. Analysis has not started."
             )
             reason = "unsupported_format"
         elif isinstance(exc, FileSizeExceededError):

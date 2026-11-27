@@ -60,15 +60,15 @@ Celery Beat 每天 04:00 按 `CELERY_TIMEZONE` 投递清理任务。维护 worke
 仅在会话所有权校验后返回 Agent/项目选择，不暴露文件系统路径，供刷新恢复。
 附件准备或持久化失败会回滚并清理本次新目录。
 
-主对话支持直接上传 Markdown（`.md`、`.markdown`）、配置文本（`.ini`、`.cfg`、
-`.conf`、`.yaml`、`.yml`、`.toml`、`.properties`）、Excel（`.xls`、`.xlsx`、
+日志上传页和主对话都支持按内容识别纯文本。像 `log.doing`、`messages.1` 和无后缀的
+`syslog` 都可直接上传。主对话上传独立文本时需选择关联项目。还支持 Excel（`.xls`、`.xlsx`、
 `.xlsm`）和抓包文件（`.pcap`、`.pcap0`）。原始文件保存在 `logs/`。Excel
 按 `spreadsheet` 识别，旧版 `.xls` 可通过运行镜像中的 `xlrd` 读取。抓包按
 `pcap` 识别，直接上传时需选择关联项目。日志分析 Agent 使用运行镜像中的
 `tcpdump -nn -r 'logs/文件路径'` 离线读取原始包。
 
 主对话在保存任何附件前校验整批文件。格式不支持时，SSE 返回 `event=error`、
-`reason=unsupported_format`、`filename`，以及包含文件名、拒绝类型、支持扩展名和
+`reason=unsupported_format`、`filename`，以及包含文件名、可上传的文件格式和
 处理建议的中英文 `message`。文件大小超限与文件名非法分别返回 `file_too_large`
 和 `invalid_filename`；这些校验失败不启动 Agent，不再显示通用的工作区准备失败。
 

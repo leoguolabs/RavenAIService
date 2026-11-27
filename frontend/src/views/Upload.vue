@@ -37,9 +37,7 @@
               :auto-upload="false"
               :on-change="handleFileChange"
               :on-remove="handleFileRemove"
-              :before-upload="beforeUpload"
               :file-list="fileList"
-              :accept="acceptedLogFileTypes"
               drag
               multiple
               class="upload-dragger"
@@ -255,28 +253,6 @@ const uploadRef = ref<UploadInstance>()
 const fileList = ref<UploadFile[]>([])
 const uploading = ref(false)
 const uploadProgress = ref<CustomUploadFile[]>([])
-const supportedLogFileSuffixes = [
-  '.log',
-  '.txt',
-  '.out',
-  '.err',
-  '.trace',
-  '.json',
-  '.xml',
-  '.csv',
-  '.tsv',
-  '.zip',
-  '.tar',
-  '.tgz',
-  '.tar.gz',
-  '.tar.bz2',
-  '.tar.xz',
-  '.7z',
-  '.rar',
-  '.pcap',
-  '.pcap0',
-]
-const acceptedLogFileTypes = supportedLogFileSuffixes.join(',')
 
 const recentUploads = computed(() => {
   return logStore.logs.slice(0, 5)
@@ -290,21 +266,6 @@ const handleFileChange = (_file: UploadFile, files: UploadFiles) => {
 // 文件移除处理
 const handleFileRemove = (_file: UploadFile, files: UploadFiles) => {
   fileList.value = files
-}
-
-// 上传前验证
-const beforeUpload = (file: File) => {
-  const fileName = file.name.toLowerCase()
-
-  // 检查是否为支持的格式
-  const isValidType = supportedLogFileSuffixes.some(type => fileName.endsWith(type))
-
-  if (!isValidType) {
-    ElMessage.error(t('upload.unsupportedType'))
-    return false
-  }
-
-  return true
 }
 
 // 获取进度状态
