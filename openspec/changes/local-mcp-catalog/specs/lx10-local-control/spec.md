@@ -4,6 +4,10 @@
 
 The desktop stdio service SHALL expose the deployed LX10 tools, resources, and service lifecycle functionality. It SHALL use the workstation for MCP execution, UDP, FTP hosting, scheduling, and local artifacts. It SHALL still access board-side files and management actions on the intended board.
 
+#### Scenario: A maintainer builds a desktop release
+- **WHEN** the maintainer builds the LX10 package from a RavenClient checkout
+- **THEN** the implementation, assets, and builder are available in that checkout and the build has no dependency on the LX10 device repository
+
 #### Scenario: An operator uses the migrated tools
 - **WHEN** the desktop invokes an LX10 operation
 - **THEN** the existing tool inputs and outputs work through stdio and the operation reaches its configured device, simulator, or local workspace

@@ -8,7 +8,7 @@ Keep the LX10 tool contract and run the device-facing I/O on the test workstatio
 
 ## Decisions
 
-- Share the LX10 tool dispatcher between transports. The desktop entry point manages its own data directory, logging, network profile, FTP service, and shutdown.
+- Keep the LX10 stdio implementation, protocol assets, test fixtures, and native package builder in RavenClient. The desktop entry point manages its data directory, logging, network profile, FTP service, and shutdown. The device repository serves as a read-only reference for tool contracts and device protocols.
 - Read board-side files and processes through their device connection. Keep workstation paths, the UDP board address, the workstation bind address, and FTP endpoints explicit. Test staff configure the board's counterpart address and ports.
 - Package self-contained stdio executables by OS and architecture. Service stores immutable archives and their digests under persistent data. Global admins publish and authenticated clients read releases.
 - Main process verifies release digests from the configured HTTPS or loopback service. A network HTTP service uses Ed25519-signed releases and a public key installed on the workstation. Main process owns extraction, launch resolution, and the version pointer. Device settings and mutable files live outside release folders.

@@ -4,7 +4,7 @@ Global administrators publish workstation MCP packages under **Admin → MCP Sto
 
 ## Prepare a release
 
-Build the LX10 package on the target system from `lx10-oam/Test_Framework/Satellite_McpServer` using Python 3.11 or newer.
+Build the LX10 package on the target system from `RavenClient/src/main/mcpServers/lx10` using Python 3.11 or newer. The RavenClient checkout contains the stdio implementation, assets, tests, and package builder.
 
 ```sh
 python -m pip install -r requirements_desktop.txt

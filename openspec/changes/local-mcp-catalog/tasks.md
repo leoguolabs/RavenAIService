@@ -1,8 +1,8 @@
 ## 1. Local LX10 runtime
 
-- [x] 1.1 Share the deployed tools and resources with a stdio entry point and preserve process lifecycle behavior.
+- [x] 1.1 Keep the stdio implementation and assets in RavenClient while preserving the deployed tool and resource contracts and process lifecycle.
 - [x] 1.2 Route device UDP, FTP, TCP, and SSH through the workstation profile and preserve board-specific operations.
-- [x] 1.3 Build native packages and exercise all migrated tool workflows against isolated endpoints.
+- [x] 1.3 Build the native package from a standalone RavenClient source snapshot and exercise the migrated tool workflows against isolated endpoints.
 
 ## 2. RavenAIService catalog
 
