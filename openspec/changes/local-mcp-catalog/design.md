@@ -1,0 +1,20 @@
+## Context
+
+The desktop app already executes stdio MCP servers through its Electron main process. The LX10 Python service currently couples tool execution to its HTTP wrapper and device-host paths.
+
+## Goals
+
+Keep the LX10 tool contract and run the device-facing I/O on the test workstation. Use the signed-in RavenAIService as the desktop catalog and publication authority.
+
+## Decisions
+
+- Share the LX10 tool dispatcher between transports. The desktop entry point manages its own data directory, logging, network profile, FTP service, and shutdown.
+- Read board-side files and processes through their device connection. Keep workstation paths, the UDP board address, the workstation bind address, and FTP endpoints explicit. Test staff configure the board's counterpart address and ports.
+- Package self-contained stdio executables by OS and architecture. Service stores immutable archives and their digests under persistent data. Global admins publish and authenticated clients read releases.
+- Main process verifies release digests from the configured HTTPS or loopback service. A network HTTP service uses Ed25519-signed releases and a public key installed on the workstation. Main process owns extraction, launch resolution, and the version pointer. Device settings and mutable files live outside release folders.
+- Synchronize on desktop login and periodically. Automatically install the LX10 default when its release is available. Other entries are installed from the catalog and then updated automatically. Retain a working installation on download, verification, or stdio handshake failure. A running stdio process may finish its work before the next process uses the new release.
+- Reconcile the saved assistant and server IDs and preserve the previous file server address where present. Remove public market discovery from settings and route the account menu and settings to one catalog.
+
+## Verification
+
+Run the real stdio process against isolated UDP, FTP, TCP, and SFTP fixtures. Exercise publication and automatic version selection against a running local service and the Electron client.

@@ -26,6 +26,7 @@ ADMIN_NAV_KEYS_ALL: List[str] = [
     "users",
     "announcements",
     "releases",
+    "mcp-catalog",
     "project-repos",
     "agent-skills",
     "model-settings",

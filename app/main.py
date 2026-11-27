@@ -16,6 +16,7 @@ from app.api import ai_chat, client_ai, device_link, metrics as metrics_api
 from app.api import share as share_api
 from app.api import admin_metrics
 from app.api import announcements as announcements_api
+from app.api import mcp_catalog as mcp_catalog_api
 from app.api import project_repos as project_repos_api
 from app.api import bug_fixes as bug_fixes_api
 from app.api.releases import admin_router as releases_admin_router, public_router as releases_public_router
@@ -321,6 +322,8 @@ def create_app() -> FastAPI:
     app.include_router(admin_metrics.self_router, tags=["Metrics"])
     app.include_router(releases_admin_router, tags=["Admin"])
     app.include_router(releases_public_router, tags=["Releases"])
+    app.include_router(mcp_catalog_api.admin_router, tags=["Admin"])
+    app.include_router(mcp_catalog_api.client_router, tags=["MCP Catalog"])
     app.include_router(packages.router, prefix="/api", tags=["软件包管理"])
     app.include_router(packages.router, prefix="/raven/api", tags=["Raven 软件包管理"])
 

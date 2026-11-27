@@ -27,6 +27,12 @@ const adminNavDefinitions = [
     descriptionKey: 'adminNav.releaseDesc',
   },
   {
+    key: 'mcp-catalog',
+    labelKey: 'adminNav.mcpCatalog',
+    path: '/admin/mcp-catalog',
+    descriptionKey: 'adminNav.mcpCatalogDesc',
+  },
+  {
     key: 'project-repos',
     labelKey: 'adminNav.repos',
     path: '/admin/project-repos',
@@ -79,6 +85,7 @@ export const resolveAdminNavKey = (path: string) => {
   if (path.startsWith('/admin/users')) return 'users'
   if (path.startsWith('/admin/announcements')) return 'announcements'
   if (path.startsWith('/admin/releases')) return 'releases'
+  if (path.startsWith('/admin/mcp-catalog')) return 'mcp-catalog'
   if (path.startsWith('/admin/project-repos')) return 'project-repos'
   if (path.startsWith('/admin/project-skills')) return 'project-repos'
   if (path.startsWith('/admin/agent-skills')) return 'agent-skills'

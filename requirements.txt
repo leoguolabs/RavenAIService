@@ -20,6 +20,7 @@ kombu>=5.3.0
 # Additional utilities for file processing
 py7zr>=0.21.0
 rarfile>=4.2
+cryptography>=40.0.2
 
 # Spreadsheet/Excel processing for dynamically loaded Agent Skills
 pandas>=2.2.0

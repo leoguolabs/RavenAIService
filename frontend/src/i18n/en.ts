@@ -2069,6 +2069,14 @@ export default {
     notFound: 'Page Not Found',
     docTitleSuffix: ' - Raven AI Test Platform'
   },
+  mcpCatalog: {
+    bundle: 'MCP release bundle (ZIP)',
+    publish: 'Publish',
+    published: 'Published {name} {version}',
+    releases: 'Published MCP releases',
+    empty: 'No MCP releases yet',
+    requestError: 'MCP Store request failed',
+  },
   adminNav: {
     promptConfig: 'Prompt Config',
     promptConfigDesc: 'Edit system prompts by function and Agent',
@@ -2078,6 +2086,8 @@ export default {
     announcementsDesc: 'Publish a one-time system notice to every user',
     release: 'App Release',
     releaseDesc: 'Upload Linux / macOS / Windows release packages',
+    mcpCatalog: 'MCP Store',
+    mcpCatalogDesc: 'Publish local stdio MCP packages to RavenClient',
     repos: 'Project Management',
     reposDesc: 'Manage projects, optionally linking a code repository',
     agentSkills: 'Agent Skills',

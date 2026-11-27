@@ -167,6 +167,14 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/admin/mcp-catalog',
+    name: 'AdminMcpCatalog',
+    component: () => import('../views/AdminRelease.vue'),
+    meta: {
+      title: i18n.global.t('adminNav.mcpCatalog'),
+    },
+  },
+  {
     path: '/admin/project-repos',
     name: 'AdminProjectRepos',
     component: () => import('../views/AdminProjectRepos.vue'),

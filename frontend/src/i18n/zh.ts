@@ -2064,6 +2064,14 @@ export default {
     notFound: '页面未找到',
     docTitleSuffix: ' - Raven智能测试平台'
   },
+  mcpCatalog: {
+    bundle: 'MCP 发布包（ZIP）',
+    publish: '发布',
+    published: '已发布 {name} {version}',
+    releases: '已发布的 MCP 版本',
+    empty: '暂无 MCP 发布包',
+    requestError: 'MCP 商店请求失败',
+  },
   adminNav: {
     promptConfig: 'Prompt 配置',
     promptConfigDesc: '按功能和 Agent 编辑系统提示词',
@@ -2073,6 +2081,8 @@ export default {
     announcementsDesc: '向所有用户发布一次性系统公告',
     release: 'App Release',
     releaseDesc: '上传 Linux / macOS / Windows 发布包',
+    mcpCatalog: 'MCP 商店',
+    mcpCatalogDesc: '向 RavenClient 发布本地 stdio MCP',
     repos: '项目管理',
     reposDesc: '管理项目，可选择是否关联代码仓库',
     agentSkills: 'Agent Skill 管理',

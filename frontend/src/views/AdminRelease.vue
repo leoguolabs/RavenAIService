@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ArrowLeft, LogOut, Menu, PanelLeftClose, RefreshCw, Upload } from 'lucide-vue-next'
 import { adminApi, adminToken } from '@/api/admin'
 import ThemeToggle from '@/components/ThemeToggle.vue'
+import AdminMcpCatalog from '@/components/admin/AdminMcpCatalog.vue'
 import { releasesAdminApi } from '@/api/releases'
 import { useAppStore } from '@/stores/app'
 import { resolveAdminNavKey, type AdminNavItem } from '@/utils/adminNav'
@@ -52,6 +53,7 @@ const uploadForm = reactive({
 const navVisible = computed(() => appStore.adminSidebarVisible)
 
 const activeNavKey = computed(() => resolveAdminNavKey(route.path))
+const showMcpCatalog = computed(() => route.name === 'AdminMcpCatalog')
 
 const parseErrorMessage = (err: any): string => {
   if (err?.response?.data?.detail) return err.response.data.detail
@@ -112,7 +114,7 @@ const handleNavClick = (item: AdminNavItem) => {
 const toggleNavVisibility = () => appStore.toggleAdminSidebar()
 
 const fetchReleases = async () => {
-  if (!isAuthenticated.value) return
+  if (!isAuthenticated.value || showMcpCatalog.value) return
   loadingReleases.value = true
   releaseLoadError.value = ''
   try {
@@ -245,6 +247,9 @@ const bootstrap = async () => {
 }
 
 onMounted(() => bootstrap())
+watch(showMcpCatalog, (show) => {
+  if (!show) void fetchReleases()
+})
 </script>
 
 <template>
@@ -272,12 +277,12 @@ onMounted(() => bootstrap())
           </button>
           <div>
             <h1 class="admin-title">{{ t('admin.title') }}</h1>
-            <p class="admin-subtitle">{{ t('admin.release.subtitle') }}</p>
+            <p class="admin-subtitle">{{ t(showMcpCatalog ? 'adminNav.mcpCatalog' : 'admin.release.subtitle') }}</p>
           </div>
         </div>
         <div class="admin-topbar-right">
           <ThemeToggle class="admin-theme-toggle" />
-          <span class="px-3 py-1 text-xs font-semibold rounded-full bg-slate-700 text-slate-100">
+          <span v-if="!showMcpCatalog || !isAuthenticated" class="px-3 py-1 text-xs font-semibold rounded-full bg-slate-700 text-slate-100">
             {{ isAuthenticated ? t('admin.release.badge', { count: releases.length }) : t('admin.badgeNotLoggedIn') }}
           </span>
           <button v-if="isAuthenticated" class="admin-logout-btn" @click="handleLogout">
@@ -353,6 +358,7 @@ onMounted(() => bootstrap())
       </section>
 
       <!-- Release Management -->
+      <AdminMcpCatalog v-else-if="showMcpCatalog" />
       <section v-else class="space-y-5">
         <!-- Header -->
         <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
