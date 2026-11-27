@@ -665,13 +665,13 @@ onMounted(() => {
           </div>
         </form>
 
-        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
-          <div class="user-list-header flex items-center justify-between mb-4">
+        <div class="user-list-panel bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div>
               <h2 class="text-lg font-semibold text-slate-900">{{ t('admin.users.listTitle') }}</h2>
               <p class="text-sm text-slate-500">{{ t('admin.users.listDesc') }}</p>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex shrink-0 items-center gap-2 whitespace-nowrap">
               <button
                 class="px-3 py-1.5 text-sm rounded-lg border border-cyan-200 text-cyan-700 hover:bg-cyan-50"
                 @click="openCreateUserDialog"
@@ -690,86 +690,86 @@ onMounted(() => {
 
           <div v-if="loadingUsers" class="text-sm text-slate-500">{{ t('admin.users.loadingText') }}</div>
           <div v-else-if="!users.length" class="text-sm text-slate-500">{{ t('admin.users.emptyText') }}</div>
-          <div v-else class="users-table-wrapper overflow-x-auto touch-scroll">
-            <table class="min-w-full text-left text-sm text-slate-700 users-table">
-              <thead>
-                <tr class="border-b border-slate-200">
-                  <th class="py-2 pr-4 font-semibold">{{ t('admin.users.colUsername') }}</th>
-                  <th class="py-2 pr-4 font-semibold">{{ t('admin.users.colDisplayName') }}</th>
-                  <th class="py-2 pr-4 font-semibold">{{ t('admin.users.colEmail') }}</th>
-                  <th class="py-2 pr-4 font-semibold">{{ t('admin.users.colRole') }}</th>
-                  <th class="py-2 pr-4 font-semibold">{{ t('admin.users.colStatus') }}</th>
-                  <th class="py-2 pr-4 font-semibold">{{ t('admin.users.colLastLogin') }}</th>
-                  <th class="py-2 pr-4 font-semibold">{{ t('admin.users.colActions') }}</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="user in users" :key="user.id" class="border-b border-slate-100">
-                  <td class="py-2 pr-4 font-medium text-slate-900">{{ user.username }}</td>
-                  <td class="py-2 pr-4">{{ user.display_name || '-' }}</td>
-                  <td class="py-2 pr-4">{{ user.email || '-' }}</td>
-                  <td class="py-2 pr-4">
-                    <span
-                      class="px-2 py-1 rounded-full text-xs font-semibold"
-                      :class="normalizeRole(user.role) === 'admin' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-600'"
-                    >
-                      {{ roleLabel(user.role) }}
-                    </span>
-                  </td>
-                  <td class="py-2 pr-4">
-                    <span
-                      class="px-2 py-1 rounded-full text-xs font-semibold"
-                      :class="user.is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'"
-                    >
-                      {{ user.is_active ? t('admin.users.statusEnabled') : t('admin.users.statusDisabled') }}
-                    </span>
-                    <p
-                      v-if="!user.is_active && user.disabled_message"
-                      class="disabled-message-preview"
-                      :title="user.disabled_message"
-                    >
-                      {{ user.disabled_message }}
-                    </p>
-                  </td>
-                  <td class="py-2 pr-4 text-slate-500">{{ formatTimestamp(getLastLoginTimestamp(user)) }}</td>
-                  <td class="py-2 pr-4 space-x-2">
+          <table v-else class="users-table w-full table-fixed text-left text-sm text-slate-700">
+            <thead>
+              <tr class="border-b border-slate-200">
+                <th scope="col" class="font-semibold">{{ t('admin.users.colUsername') }}</th>
+                <th scope="col" class="font-semibold">{{ t('admin.users.colDisplayName') }}</th>
+                <th scope="col" class="w-1/5 font-semibold">{{ t('admin.users.colEmail') }}</th>
+                <th scope="col" class="w-20 font-semibold">{{ t('admin.users.colRole') }}</th>
+                <th scope="col" class="w-24 font-semibold">{{ t('admin.users.colStatus') }}</th>
+                <th scope="col" class="w-28 font-semibold">{{ t('admin.users.colLastLogin') }}</th>
+                <th scope="col" class="w-[24%] font-semibold">{{ t('admin.users.colActions') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="user in users" :key="user.id" class="border-b border-slate-100">
+                <td class="font-medium text-slate-900" :data-label="t('admin.users.colUsername')">{{ user.username }}</td>
+                <td :data-label="t('admin.users.colDisplayName')">{{ user.display_name || '-' }}</td>
+                <td class="user-email" :data-label="t('admin.users.colEmail')">{{ user.email || '-' }}</td>
+                <td :data-label="t('admin.users.colRole')">
+                  <span
+                    class="inline-block whitespace-nowrap px-2 py-1 rounded-full text-xs font-semibold"
+                    :class="normalizeRole(user.role) === 'admin' ? 'bg-indigo-100 text-indigo-700' : 'bg-slate-100 text-slate-600'"
+                  >
+                    {{ roleLabel(user.role) }}
+                  </span>
+                </td>
+                <td :data-label="t('admin.users.colStatus')">
+                  <span
+                    class="inline-block whitespace-nowrap px-2 py-1 rounded-full text-xs font-semibold"
+                    :class="user.is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'"
+                  >
+                    {{ user.is_active ? t('admin.users.statusEnabled') : t('admin.users.statusDisabled') }}
+                  </span>
+                  <p
+                    v-if="!user.is_active && user.disabled_message"
+                    class="disabled-message-preview"
+                    :title="user.disabled_message"
+                  >
+                    {{ user.disabled_message }}
+                  </p>
+                </td>
+                <td class="user-login text-slate-500" :data-label="t('admin.users.colLastLogin')">{{ formatTimestamp(getLastLoginTimestamp(user)) }}</td>
+                <td class="user-actions">
+                  <div class="flex flex-wrap gap-1.5 whitespace-nowrap">
                     <button
-                      class="text-xs px-3 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
+                      class="text-xs px-2 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
                       @click="toggleActive(user)"
                     >
                       {{ user.is_active ? t('admin.users.toggleDisableBtn') : t('admin.users.toggleEnableBtn') }}
                     </button>
                     <button
                       v-if="!user.is_active"
-                      class="text-xs px-3 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
+                      class="text-xs px-2 py-1 rounded-lg border border-slate-200 hover:bg-slate-50"
                       @click="openDisableDialog(user, 'editMessage')"
                     >
                       {{ t('admin.users.disableMessageBtn') }}
                     </button>
                     <button
-                      class="text-xs px-3 py-1 rounded-lg border border-cyan-200 text-cyan-700 hover:bg-cyan-50"
+                      class="text-xs px-2 py-1 rounded-lg border border-cyan-200 text-cyan-700 hover:bg-cyan-50"
                       @click="openEditUserDialog(user)"
                     >
                       {{ t('admin.users.editBtn') }}
                     </button>
                     <button
-                      class="text-xs px-3 py-1 rounded-lg border border-amber-200 text-amber-700 hover:bg-amber-50"
+                      class="text-xs px-2 py-1 rounded-lg border border-amber-200 text-amber-700 hover:bg-amber-50"
                       @click="resetPassword(user)"
                     >
                       {{ t('admin.users.resetPasswordBtn') }}
                     </button>
                     <button
-                      class="text-xs px-3 py-1 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 disabled:opacity-60"
+                      class="text-xs px-2 py-1 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 disabled:opacity-60"
                       :disabled="deletingUserId === user.id"
                       @click="deleteUser(user)"
                     >
                       {{ deletingUserId === user.id ? t('admin.users.deletingBtn') : t('admin.users.deleteBtn') }}
                     </button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
 
         <div
@@ -1063,6 +1063,92 @@ onMounted(() => {
   padding: 1rem;
 }
 
+.user-list-panel {
+  container-type: inline-size;
+}
+
+.users-table :is(th, td) {
+  padding: 0.625rem 0.75rem 0.625rem 0;
+}
+
+.users-table th {
+  white-space: nowrap;
+}
+
+.users-table td {
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--admin-hairline);
+}
+
+.users-table .user-actions {
+  padding-right: 0;
+}
+
+/* The sidebar changes the list width even when the viewport stays the same. */
+@container (max-width: 55rem) {
+  .users-table {
+    display: block;
+  }
+
+  .users-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .users-table tbody {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    gap: 0.75rem;
+  }
+
+  .users-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-content: start;
+    gap: 0.625rem 1rem;
+    padding: 0.875rem;
+    border: 1px solid var(--admin-hairline-strong);
+    border-radius: 0.75rem;
+  }
+
+  .users-table td {
+    padding: 0;
+    border: 0;
+  }
+
+  .users-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.125rem;
+    color: var(--admin-body);
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+
+  .users-table :is(.user-email, .user-login, .user-actions) {
+    grid-column: 1 / -1;
+  }
+
+  .users-table :is(.user-email, .user-login) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 0.625rem;
+  }
+
+  .users-table .user-actions {
+    padding-top: 0.625rem;
+    border-top: 1px solid var(--admin-hairline);
+  }
+
+  .user-actions button {
+    min-height: 2.25rem;
+  }
+}
+
 .disabled-message-preview {
   margin-top: 0.35rem;
   max-width: 18rem;
@@ -1136,18 +1222,8 @@ onMounted(() => {
     align-items: flex-start;
   }
 
-  .user-list-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.5rem;
-  }
-
   .admin-modal-card {
     padding: 0.85rem;
-  }
-
-  .users-table {
-    min-width: 720px;
   }
 }
 </style>
