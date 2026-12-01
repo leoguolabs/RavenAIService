@@ -146,6 +146,15 @@ const chatApi = axios.create({
 
 chatApi.interceptors.request.use(localeHeaderInterceptor)
 
+export async function getLogExtractLimit(token: string, signal: AbortSignal): Promise<number | null> {
+  const { data } = await chatApi.get('/api/v1/ai-chat/log-analysis/upload-limits', {
+    headers: { Authorization: `Bearer ${token}` }, signal, timeout: 3000,
+  })
+  const limit = data?.max_extract_bytes
+  return Number.isSafeInteger(limit) && limit >= 0 ? limit : null
+}
+
+
 /**
  * Submit the user's HITL decision for a DeviceAgent tool-permission request.
  * Backend route: POST /api/v1/ai-chat/chat/permissions/{request_id}/resolve

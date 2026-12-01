@@ -46,6 +46,8 @@ OpenAI 原生 `/v1/responses`（`store=false`）。文字、截图、工具返�
 
 ## 1. 工作区布局
 
+工作台在选择附件后读取 ZIP（含 ZIP64）目录和可识别的 RAR 文件头，用服务端配置的 `AI_ANALYSIS_MAX_EXTRACT_BYTES` 检查本次附件的已知解压总大小。目录无法读取或服务端限制暂不可用时，仍可提交给服务端检查。API 使用独立线程准备工作区，同一进程最多同时准备两个上传工作区。等待和解压期间仍可登录、查询会话。
+
 日志分析、项目专家和配置管理员的持久会话工作区共用 `code_repo_clone_base_dir`，Compose 默认路径为 `/app/temp/code_repos`。
 Celery Beat 每天 04:00 按 `CELERY_TIMEZONE` 投递清理任务。维护 worker 删除超过 30 天未活动的整个工作区，包括解包日志和仓库副本，并跳过正在使用或排队的会话。
 过期会话的聊天记录和源日志上传仍按各自的保留策略管理。更新时将后端、维护 worker 和 Beat 部署到同一版本。

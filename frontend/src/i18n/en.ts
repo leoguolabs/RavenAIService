@@ -1792,6 +1792,11 @@ export default {
       switchTo: 'Switch to {agent}',
     },
     alerts: {
+      checkingArchive: 'Checking attachment sizes…',
+      extractLimitExceeded: 'These attachments exceed the extraction limit of {limit}. Remove some attachments or split a large archive and send the parts separately.',
+      extractSizeUnknown: 'The extracted size could not be verified for all attachments. The server will check after upload.',
+      rarEncrypted: 'An encrypted RAR was detected. Repack it without a password.',
+      rarVolume: 'A multipart RAR was detected. Repack the volumes as a single archive.',
       metadataErrorBefore: 'The project cannot be detected from this attachment (the archive is missing ',
       metadataErrorAfter: ', or the upload is a standalone file such as a packet capture). Choose a related project below, or upload a log archive that contains metadata.json.',
       logAttachmentHint: ' requires a log attachment. Upload plain text with any or no extension (such as log.doing), a log archive, an Excel spreadsheet or a packet capture (.pcap, .pcap0). Select a related project for standalone files. To ask a question directly, switch to',

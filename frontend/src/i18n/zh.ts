@@ -1787,6 +1787,11 @@ export default {
       switchTo: '切换到{agent}',
     },
     alerts: {
+      checkingArchive: '正在检查附件大小…',
+      extractLimitExceeded: '所选附件解压后将超过本次上限（{limit}）。请移除部分附件，或将单个大包拆小后分次发送。',
+      extractSizeUnknown: '部分附件的解压大小尚未确认，发送后由服务器检查。',
+      rarEncrypted: '检测到加密的 RAR。建议去除密码后重新打包。',
+      rarVolume: '检测到分卷 RAR。建议合并为单个压缩包后发送。',
       metadataErrorBefore: '无法从该附件自动识别项目（压缩包内缺少 ',
       metadataErrorAfter: '，或上传的是抓包等单文件）。请在下方手动选择关联项目，或上传包含 metadata.json 的日志压缩包。',
       logAttachmentHint: ' 需要日志附件。可以上传任意后缀或无后缀的纯文本（如 log.doing）、日志压缩包、Excel 表格或抓包文件（.pcap、.pcap0）。上传单个文本、表格或抓包时，请选择关联项目。如需直接提问，可切换至',

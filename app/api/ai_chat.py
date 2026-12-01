@@ -10,6 +10,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.api.chat_uploads import ChatUploadRoute, parse_image_uploads
 from app.api.users import get_current_user, get_optional_user, get_request_locale
 from app.i18n.messages import t
@@ -724,6 +725,11 @@ async def chat_run_cancel_endpoint(
             "message": t("chat.run_not_found_or_terminal", locale),
         }
     return {"run_id": run_id, "cancelled": True}
+
+
+@router.get("/log-analysis/upload-limits", summary="日志分析附件限制")
+async def log_analysis_upload_limits(_user=Depends(get_current_user)) -> dict[str, int]:
+    return {"max_extract_bytes": settings.ai_analysis_max_extract_bytes}
 
 
 @router.post("/log-analysis/stream", summary="主对话日志分析（流式）")

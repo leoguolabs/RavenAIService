@@ -281,3 +281,20 @@ Log Analysis workspaces resolved from a registered project SHALL include its `pr
 #### Scenario: Resolved project is suitable
 - **WHEN** the selected or metadata-resolved project card matches the log identity/question
 - **THEN** LogAnalysisAgent continues the existing log and source-code analysis workflow
+
+### Requirement: Log attachment preflight and responsive workspace preparation
+
+The workbench SHALL use the server's configured extraction limit for the selected batch.
+It SHALL block submission when the known unpacked sizes exceed that limit. If the
+size or limit is unavailable, the server SHALL make the final decision.
+
+#### Scenario: An oversized ZIP is selected
+
+- **WHEN** the ZIP directory declares more unpacked bytes than the configured limit
+- **THEN** the workbench explains how to reduce the batch and prevents both keyboard and button submission
+- **AND** the server rejects an oversized ZIP before extracting its first entry
+
+#### Scenario: A slow archive is being prepared
+
+- **WHEN** workspace preparation is in progress
+- **THEN** unrelated API requests can complete and a second request cannot replace the same session's workspace during preparation

@@ -14,10 +14,12 @@ import re
 import threading
 import time
 import uuid
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
 
 from fastapi import UploadFile
@@ -59,6 +61,13 @@ _AGENT_PROGRESS_INTERVAL_SECONDS = 15
 _JOB_POLL_INTERVAL_SECONDS = 0.2
 # Keep finished Jobs around for late /result polling and post-disconnect reconnect.
 _JOB_RETENTION_SECONDS = 30 * 60
+# Leave the default executor available for uploads and other API requests.
+_workspace_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="log-workspace")
+
+
+def _discard_abandoned_workspace(future: Future) -> None:
+    if not future.cancelled() and future.exception() is None:
+        _workspace_pool.submit(cleanup, future.result())
 
 
 @dataclass
@@ -120,6 +129,7 @@ class LogAnalysisChatService:
         # In-process Job registry. Single-process uvicorn deployment is assumed.
         # If we move to multi-worker, swap this for a Redis-backed registry.
         self._jobs: Dict[str, AgentJob] = {}
+        self._starting_sessions: set[str] = set()
 
     async def stream(
         self,
@@ -208,38 +218,44 @@ class LogAnalysisChatService:
                 yield chunk
             return
 
-        # Validate explicit project_repo_id up-front so we fail fast before
-        # writing any file or running heavy work.
-        if project_repo_id is not None and db is not None:
-            try:
-                from app.services import project_repo_service
-
-                repo = await project_repo_service.get_by_id(db, project_repo_id)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("log-analysis chat: 校验 project_repo_id 失败: %s", exc)
-                repo = None
-            if not repo or not repo.enabled:
-                yield self._sse_event(
-                    {
-                        "event": "error",
-                        "message": "所选项目仓库不存在或已禁用，请重新选择。",
-                    }
-                )
-                return
-            if not await project_repo_service.supports_agent(
-                db, repo, "log_analysis"
-            ):
-                yield self._sse_event(
-                    {
-                        "event": "error",
-                        "message": "该项目未启用日志分析 Agent，请重新选择项目或联系管理员配置。",
-                    }
-                )
-                return
-
-        # Start a new Job.
+        if effective_session_id in self._starting_sessions:
+            yield self._sse_event({
+                "event": "error",
+                "reason": "workspace_preparing",
+                "message": "会话正在准备日志工作区，请稍后再试。 / The workspace is being prepared. Please retry shortly.",
+            })
+            return
+        self._starting_sessions.add(effective_session_id)
         workspace_lease = ExitStack()
         try:
+            # Validate explicit project_repo_id up-front so we fail fast before
+            # writing any file or running heavy work.
+            if project_repo_id is not None and db is not None:
+                try:
+                    from app.services import project_repo_service
+
+                    repo = await project_repo_service.get_by_id(db, project_repo_id)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("log-analysis chat: 校验 project_repo_id 失败: %s", exc)
+                    repo = None
+                if not repo or not repo.enabled:
+                    yield self._sse_event(
+                        {
+                            "event": "error",
+                            "message": "所选项目仓库不存在或已禁用，请重新选择。",
+                        }
+                    )
+                    return
+                if not await project_repo_service.supports_agent(
+                    db, repo, "log_analysis"
+                ):
+                    yield self._sse_event(
+                        {
+                            "event": "error",
+                            "message": "该项目未启用日志分析 Agent，请重新选择项目或联系管理员配置。",
+                        }
+                    )
+                    return
             if uploaded_filenames:
                 # Validate the complete batch before any upload is persisted.
                 # Preserve typed errors instead of losing them in FileUploadError.
@@ -553,6 +569,7 @@ class LogAnalysisChatService:
             )
             return
         finally:
+            self._starting_sessions.discard(effective_session_id)
             workspace_lease.close()
 
         try:
@@ -1179,25 +1196,37 @@ class LogAnalysisChatService:
         # When the user explicitly chose a project, skip metadata.json
         # extraction validation in the workspace and resolve repo_info
         # directly from the registry.
-        if len(log_records) == 1:
-            ctx = prepare(
-                log_records[0], require_metadata=project_repo_id is None
+        # Only pass plain values to the worker. The request owns the AsyncSession.
+        inputs = [
+            SimpleNamespace(
+                id=record.id, archive_path=record.archive_path or record.file_path,
+                original_filename=record.original_filename, issue_description=question,
+                project_id=effective_project_id,
             )
-        else:
-            ctx = prepare_many(
-                log_records, require_metadata=project_repo_id is None
-            )
-        ctx.metadata.update(
-            {
-                "question": question,
-                "project_id": effective_project_id,
-                "hints": "",
-            }
-        )
-        if project_repo_id is not None:
-            self._inject_repo_info_from_project_id(ctx, project_repo_id)
-        else:
-            self._inject_repo_info(ctx)
+            for record in log_records
+        ]
+
+        def build_workspace() -> WorkspaceContext:
+            if len(inputs) == 1:
+                ctx = prepare(inputs[0], require_metadata=project_repo_id is None)
+            else:
+                ctx = prepare_many(inputs, require_metadata=project_repo_id is None)
+            ctx.metadata.update(question=question, project_id=effective_project_id, hints="")
+            if project_repo_id is None:
+                self._inject_repo_info(ctx)
+            else:
+                self._inject_repo_info_from_project_id(ctx, project_repo_id)
+            return ctx
+
+        pending = _workspace_pool.submit(build_workspace)
+        try:
+            ctx = await asyncio.wrap_future(pending)
+        except asyncio.CancelledError:
+            # Queued work can be cancelled. An active extractor owns its files
+            # until it returns, then the unpublished workspace can be removed.
+            pending.cancel()
+            pending.add_done_callback(_discard_abandoned_workspace)
+            raise
 
         filenames = [
             record.original_filename or record.filename for record in log_records
@@ -1228,9 +1257,13 @@ class LogAnalysisChatService:
             "created_at": datetime.utcnow().isoformat(),
             "updated_at": datetime.utcnow().isoformat(),
         }
-        self._save_context(session_id, context_meta)
+        try:
+            self._save_context(session_id, context_meta)
+        except Exception:
+            await asyncio.to_thread(cleanup, ctx)
+            raise
         if old_ctx and old_ctx.temp_dir != ctx.temp_dir:
-            cleanup(old_ctx)
+            await asyncio.to_thread(cleanup, old_ctx)
         return ctx, context_meta
 
     def _inject_repo_info(self, ctx: WorkspaceContext) -> None:
@@ -1518,7 +1551,12 @@ class LogAnalysisChatService:
     def _save_context(self, session_id: str, meta: Dict[str, Any]) -> None:
         path = self._context_file(session_id)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        temporary = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+        try:
+            temporary.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
     def _touch_context(self, session_id: str, *, result: Dict[str, Any], answer: str) -> None:
         path = self._context_file(session_id)

@@ -32,8 +32,9 @@ import PackagePublicationCard from '@/components/PackagePublicationCard.vue'
 import ShareConversationModal from '@/components/ShareConversationModal.vue'
 import ProjectRepoSelect from '@/components/ProjectRepoSelect.vue'
 import { projectRepoApi, type ProjectRepoOption } from '@/api'
-import type { ChatImageAttachment } from '@/api/chat'
-import { copyToClipboard, downloadFile } from '@/utils'
+import { getLogExtractLimit, type ChatImageAttachment } from '@/api/chat'
+import { exceedsExtractLimit, type AttachmentInspection } from '@/utils/logArchivePreflight'
+import { copyToClipboard, downloadFile, formatFileSize } from '@/utils'
 import {
   extractVisualAnalysis,
   parseAgentMessage,
@@ -899,46 +900,59 @@ watch(visibleProjectRepoOptions, (options) => {
   }
 })
 
-// ZIP inspection: read central directory to check if metadata.json is present
-const zipMetadataCheckResults = ref<(boolean | null)[]>([])
+const inspections = ref<AttachmentInspection[]>([])
+const extractLimit = ref<number | null>(null)
+const inspectingAttachments = ref(false)
+const attachmentsTooLarge = computed(() => exceedsExtractLimit(inspections.value, extractLimit.value))
+const rarIssue = computed(() => inspections.value.find(item => item.rarIssue)?.rarIssue)
+const sizeUnverified = computed(() =>
+  selectedLogFiles.value.length > 0 &&
+  (extractLimit.value === null || inspections.value.some(item => item.bytes === null))
+)
 
-async function checkZipForMetadata(file: File): Promise<boolean | null> {
-  if (!file.name.toLowerCase().endsWith('.zip')) return null
-  try {
-    const maxTail = Math.min(file.size, 22 + 65535)
-    const tailBuf = await file.slice(file.size - maxTail).arrayBuffer()
-    const tail = new DataView(tailBuf)
-    let eocdPos = -1
-    for (let i = tailBuf.byteLength - 22; i >= 0; i--) {
-      if (tail.getUint32(i, true) === 0x06054b50) { eocdPos = i; break }
+watch([selectedLogFiles, () => userStore.token], async ([files, token], _, onCleanup) => {
+  inspections.value = []
+  extractLimit.value = null
+  inspectingAttachments.value = files.length > 0
+  if (!files.length) return
+  const controller = new AbortController()
+  let worker: Worker | undefined
+  const inspection = new Promise<AttachmentInspection[]>(resolve => {
+    const results: AttachmentInspection[] = files.map(() => ({ bytes: null, metadata: null }))
+    let completed = 0
+    const finish = () => {
+      window.clearTimeout(timeout)
+      worker?.terminate()
+      resolve(results)
     }
-    if (eocdPos < 0) return null
-    const cdSize = tail.getUint32(eocdPos + 12, true)
-    const cdOff  = tail.getUint32(eocdPos + 16, true)
-    if (cdOff + cdSize > file.size) return null
-    const cdBuf = await file.slice(cdOff, cdOff + cdSize).arrayBuffer()
-    const cd = new DataView(cdBuf)
-    const dec = new TextDecoder('utf-8', { fatal: false })
-    let p = 0
-    while (p + 46 <= cdBuf.byteLength) {
-      if (cd.getUint32(p, true) !== 0x02014b50) break
-      const fnLen  = cd.getUint16(p + 28, true)
-      const extLen = cd.getUint16(p + 30, true)
-      const cmtLen = cd.getUint16(p + 32, true)
-      if (p + 46 + fnLen > cdBuf.byteLength) break
-      const name = dec.decode(new Uint8Array(cdBuf, p + 46, fnLen))
-      if (name === 'metadata.json' || name.endsWith('/metadata.json')) return true
-      p += 46 + fnLen + extLen + cmtLen
+    // If local file access stalls, keep the results already checked.
+    const timeout = window.setTimeout(finish, 8000)
+    onCleanup(() => {
+      controller.abort()
+      finish()
+    })
+    try {
+      worker = new Worker(new URL('../utils/logArchivePreflight.worker.ts', import.meta.url), { type: 'module' })
+      worker.onmessage = ({ data }) => {
+        results[data.index] = data.result
+        if (++completed === files.length) finish()
+      }
+      worker.onerror = finish
+      worker.onmessageerror = finish
+      worker.postMessage([...files])
+    } catch {
+      finish()
     }
-    return false
-  } catch { return null }
-}
-
-watch(selectedLogFiles, async (files) => {
-  zipMetadataCheckResults.value = []
-  const results = await Promise.all(files.map((file) => checkZipForMetadata(file)))
-  if (selectedLogFiles.value === files) zipMetadataCheckResults.value = results
-})
+  })
+  const [results, limit] = await Promise.all([
+    inspection,
+    token ? getLogExtractLimit(token, controller.signal).catch(() => null) : null,
+  ])
+  if (controller.signal.aborted) return
+  inspections.value = results
+  extractLimit.value = limit
+  inspectingAttachments.value = false
+}, { flush: 'sync' })
 
 // Warning: log-analysis agent active but no file attached in the composer.
 // Only relevant before the first submission — once the conversation already
@@ -962,7 +976,7 @@ const logAnalysisMetadataError = computed(() => {
   return files.every((file, index) => {
     if (!isArchiveLogFile(file)) return true
     if (!file.name.toLowerCase().endsWith('.zip')) return false
-    return zipMetadataCheckResults.value[index] === false
+    return inspections.value[index]?.metadata === false
   })
 })
 
@@ -976,7 +990,7 @@ const sendDisabled = computed(() =>
     !pendingImages.value.length
   ) ||
   isProjectRepoRequiredMissing.value ||
-  logAnalysisMetadataError.value
+  inspectingAttachments.value || attachmentsTooLarge.value || logAnalysisMetadataError.value
 )
 
 const setTargetAgent = (option: AgentOption) => {
@@ -1774,7 +1788,7 @@ const sendMessage = async () => {
   }
   // Only block the current session — other sessions running in the
   // background do not affect this one.
-  if (currentConversation.value?.isSending) return
+  if (sendDisabled.value) return
   const content = inputMessage.value.trim()
   const logFilesForRequest = [...selectedLogFiles.value]
   const packageFilesForRequest = [...selectedPackageFiles.value]
@@ -2356,6 +2370,15 @@ const openShareModal = () => {
           {{ t('aiChat.suggest.prefix') }} <strong>{{ suggestedAgentLabel }}</strong> {{ t('aiChat.suggest.suffix') }}
           <button v-if="suggestedAgentSwitchable" type="button" class="rw-alert-link" @click="chooseSuggestedAgent">{{ t('aiChat.suggest.switchTo', { agent: suggestedAgentLabel }) }}</button>
         </span>
+      </div>
+      <div v-if="inspectingAttachments" class="rw-composer-alert" role="status">
+        {{ t('aiChat.alerts.checkingArchive') }}
+      </div>
+      <div v-else-if="attachmentsTooLarge" class="rw-composer-alert is-error" role="alert">
+        {{ t('aiChat.alerts.extractLimitExceeded', { limit: formatFileSize(extractLimit ?? 0, 'iec') }) }}
+      </div>
+      <div v-else-if="rarIssue || sizeUnverified" class="rw-composer-alert is-warn" role="status">
+        {{ t(rarIssue === 'encrypted' ? 'aiChat.alerts.rarEncrypted' : rarIssue === 'volume' ? 'aiChat.alerts.rarVolume' : 'aiChat.alerts.extractSizeUnknown') }}
       </div>
       <div v-if="logAnalysisMetadataError" class="rw-composer-alert is-error">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;margin-top:1px"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>

@@ -106,18 +106,18 @@ def _extract_tar(archive_path: Path, dest: Path, max_bytes: int) -> None:
 
 
 def _extract_zip(archive_path: Path, dest: Path, max_bytes: int) -> None:
-    extracted = 0
     with zipfile.ZipFile(archive_path, "r") as zf:
-        for info in zf.infolist():
+        entries = zf.infolist()
+        size = sum(info.file_size for info in entries if not info.is_dir())
+        if size > max_bytes:
+            raise WorkspaceExtractTooLarge(
+                f"Extraction aborted: cumulative size {size} bytes exceeds limit {max_bytes} bytes"
+            )
+        for info in entries:
             if info.is_dir():
                 continue
-            extracted += info.file_size
-            if extracted > max_bytes:
-                raise WorkspaceExtractTooLarge(
-                    f"Extraction aborted: cumulative size {extracted} bytes "
-                    f"exceeds limit {max_bytes} bytes"
-                )
             zf.extract(info, path=dest)
+    _validate_extracted_output(dest, max_bytes)
 
 
 def _extract_7z(archive_path: Path, dest: Path, max_bytes: int) -> None:
