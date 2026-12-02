@@ -1634,7 +1634,7 @@ const handleUserLogout = () => {
 }
 .rw-user-menu-mail { font-size: 11.5px; color: var(--rw-muted); margin-top: 3px; line-height: 1.2; font-family: var(--rw-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rw-menu-section,
-.raven-workbench button.rw-user-menu-item {
+.raven-workbench .rw-user-menu-item {
   display: flex; align-items: center; gap: 10px;
   padding: 6px 10px; height: 32px;
   border-radius: 6px; font-size: 13px; color: var(--rw-ink); font-weight: 500;
@@ -1642,10 +1642,10 @@ const handleUserLogout = () => {
 .rw-menu-section {
   cursor: default;
 }
-.raven-workbench button.rw-user-menu-item {
-  cursor: pointer; width: 100%; text-align: left;
+.raven-workbench .rw-user-menu-item {
+  cursor: pointer; width: 100%; text-align: left; text-decoration: none;
 }
-.raven-workbench button.rw-user-menu-item:hover { background: var(--rw-surface-strong); }
+.raven-workbench .rw-user-menu-item:hover { background: var(--rw-surface-strong); }
 .rw-menu-leading { color: var(--rw-body); flex-shrink: 0; }
 .rw-kbd-right { margin-left: auto; font-family: var(--rw-mono); font-size: 11px; color: var(--rw-muted); }
 .rw-lang-pill {
