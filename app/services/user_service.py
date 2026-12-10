@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import List, Optional
 
 from fastapi import HTTPException, status
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
@@ -183,11 +183,15 @@ class UserService(BaseService):
     async def list_users(self, db: AsyncSession, *, offset: int = 0, limit: int = 50) -> List[User]:
         result = await db.execute(
             select(User)
-            .order_by(User.created_at.desc())
+            .order_by(User.created_at.desc(), User.id)
             .offset(offset)
             .limit(limit),
         )
         return result.scalars().all()
+
+    async def count_users(self, db: AsyncSession) -> int:
+        result = await db.execute(select(func.count()).select_from(User))
+        return result.scalar_one()
 
     async def ensure_admin_users(self, db: AsyncSession, admin_users: List[AdminUser]) -> None:
         """Sync admin auth users into users table so they can be managed in UI."""

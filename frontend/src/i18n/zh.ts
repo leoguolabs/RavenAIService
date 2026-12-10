@@ -1032,6 +1032,7 @@ export default {
       syncingBtn: '同步中…',
       loadingText: '正在加载用户...',
       emptyText: '暂无用户',
+      paginationLabel: '用户列表分页',
       colUsername: '用户名',
       colDisplayName: '展示名',
       colEmail: '邮箱',

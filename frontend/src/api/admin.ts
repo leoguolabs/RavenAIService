@@ -286,7 +286,8 @@ export const adminApi = {
     force?: boolean
   }): Promise<ApiResponse<PromptsConfigData>> => adminClient.put('/admin/prompts/config', payload),
 
-  listUsers: (): Promise<ApiResponse<UserProfile[]>> => adminClient.get('/api/v1/users'),
+  listUsers: (params?: { offset: number; limit: number }): Promise<ApiResponse<UserProfile[]> & { total: number }> =>
+    adminClient.get('/api/v1/users', { params }),
 
   getRegistrationEmailSettings: (): Promise<ApiResponse<RegistrationEmailSettings>> =>
     adminClient.get('/api/v1/users/registration-email-settings'),

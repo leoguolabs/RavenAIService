@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ArrowLeft, LogOut, Menu, PanelLeftClose } from 'lucide-vue-next'
@@ -17,10 +17,16 @@ const router = useRouter()
 
 const { visibleNavItems } = useAdminScope()
 
+const USER_PAGE_SIZE = 20
+
 const isAuthenticated = ref(false)
 const isLoggingIn = ref(false)
 const loadingUsers = ref(false)
 const users = ref<UserProfile[]>([])
+const currentPage = ref(1)
+const totalUsers = ref(0)
+const userListHeading = ref<HTMLHeadingElement | null>(null)
+let usersRequestId = 0
 const userDialogVisible = ref(false)
 const userDialogMode = ref<'create' | 'edit'>('create')
 const savingUser = ref(false)
@@ -90,6 +96,11 @@ const clearAuth = () => {
   adminToken.clear()
   isAuthenticated.value = false
   authForm.password = ''
+  usersRequestId++
+  loadingUsers.value = false
+  users.value = []
+  currentPage.value = 1
+  totalUsers.value = 0
 }
 
 const handleNavClick = (item: AdminNavItem) => {
@@ -102,23 +113,42 @@ const toggleNavVisibility = () => {
   appStore.toggleAdminSidebar()
 }
 
-const fetchUsers = async () => {
+const fetchUsers = async (page = currentPage.value) => {
   if (!isAuthenticated.value) return
+  const requestId = ++usersRequestId
   loadingUsers.value = true
   try {
-    const resp = await adminApi.listUsers()
+    const resp = await adminApi.listUsers({ offset: (page - 1) * USER_PAGE_SIZE, limit: USER_PAGE_SIZE })
+    if (requestId !== usersRequestId) return
     if (!resp?.success || !resp.data) {
       throw new Error(resp?.message || t('admin.users.loadFailFallback'))
     }
+    if (!Number.isInteger(resp.total) || resp.total < 0) {
+      throw new Error(t('admin.users.loadFailFallback'))
+    }
+    const lastPage = Math.max(1, Math.ceil(resp.total / USER_PAGE_SIZE))
+    if (page > lastPage) {
+      await fetchUsers(lastPage)
+      return
+    }
+    const pageChanged = page !== currentPage.value
     users.value = resp.data
+    totalUsers.value = resp.total
+    currentPage.value = page
+    if (pageChanged) {
+      await nextTick()
+      userListHeading.value?.focus({ preventScroll: true })
+      userListHeading.value?.scrollIntoView({ block: 'start' })
+    }
   } catch (err: any) {
+    if (requestId !== usersRequestId) return
     appStore.showNotification({
       title: t('admin.loadFail'),
       message: parseErrorMessage(err),
       type: 'error',
     })
   } finally {
-    loadingUsers.value = false
+    if (requestId === usersRequestId) loadingUsers.value = false
   }
 }
 
@@ -217,7 +247,6 @@ const handleLogout = async () => {
     // ignore
   } finally {
     clearAuth()
-    users.value = []
     appStore.showNotification({
       title: t('admin.logoutSuccessTitle'),
       type: 'info',
@@ -315,7 +344,7 @@ const submitUserDialog = async () => {
     }
     userDialogVisible.value = false
     resetUserDialogForm()
-    await fetchUsers()
+    await fetchUsers(userDialogMode.value === 'create' ? 1 : currentPage.value)
   } catch (err: any) {
     appStore.showNotification({
       title: userDialogMode.value === 'create' ? t('admin.users.createFailFallback') : t('admin.users.updateFailFallback'),
@@ -508,7 +537,7 @@ onMounted(() => {
         <div class="admin-topbar-right">
           <ThemeToggle class="admin-theme-toggle" />
           <span class="px-3 py-1 text-xs font-semibold rounded-full bg-slate-700 text-slate-100">
-            {{ isAuthenticated ? t('admin.users.badge', { count: users.length }) : t('admin.badgeNotLoggedIn') }}
+            {{ isAuthenticated ? t('admin.users.badge', { count: totalUsers }) : t('admin.badgeNotLoggedIn') }}
           </span>
           <button
             v-if="isAuthenticated"
@@ -668,7 +697,9 @@ onMounted(() => {
         <div class="user-list-panel bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
           <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div>
-              <h2 class="text-lg font-semibold text-slate-900">{{ t('admin.users.listTitle') }}</h2>
+              <h2 ref="userListHeading" tabindex="-1" class="user-list-heading text-lg font-semibold text-slate-900">
+                {{ t('admin.users.listTitle') }}
+              </h2>
               <p class="text-sm text-slate-500">{{ t('admin.users.listDesc') }}</p>
             </div>
             <div class="flex shrink-0 items-center gap-2 whitespace-nowrap">
@@ -680,7 +711,7 @@ onMounted(() => {
               </button>
               <button
                 class="text-sm text-slate-600 hover:text-slate-900"
-                @click="fetchUsers"
+                @click="fetchUsers()"
                 :disabled="loadingUsers"
               >
                 {{ loadingUsers ? t('admin.users.syncingBtn') : t('common.refresh') }}
@@ -688,9 +719,9 @@ onMounted(() => {
             </div>
           </div>
 
-          <div v-if="loadingUsers" class="text-sm text-slate-500">{{ t('admin.users.loadingText') }}</div>
+          <div v-if="loadingUsers && !users.length" class="text-sm text-slate-500">{{ t('admin.users.loadingText') }}</div>
           <div v-else-if="!users.length" class="text-sm text-slate-500">{{ t('admin.users.emptyText') }}</div>
-          <table v-else class="users-table w-full table-fixed text-left text-sm text-slate-700">
+          <table v-else :inert="loadingUsers" class="users-table w-full table-fixed text-left text-sm text-slate-700">
             <thead>
               <tr class="border-b border-slate-200">
                 <th scope="col" class="font-semibold">{{ t('admin.users.colUsername') }}</th>
@@ -770,6 +801,22 @@ onMounted(() => {
               </tr>
             </tbody>
           </table>
+          <nav
+            v-if="totalUsers > USER_PAGE_SIZE"
+            class="mt-4 flex justify-end"
+            :aria-label="t('admin.users.paginationLabel')"
+          >
+            <el-pagination
+              background
+              layout="prev, pager, next"
+              :pager-count="5"
+              :current-page="currentPage"
+              :page-size="USER_PAGE_SIZE"
+              :total="totalUsers"
+              :disabled="loadingUsers"
+              @update:current-page="fetchUsers"
+            />
+          </nav>
         </div>
 
         <div
@@ -1065,6 +1112,10 @@ onMounted(() => {
 
 .user-list-panel {
   container-type: inline-size;
+}
+
+.user-list-heading {
+  scroll-margin-top: calc(var(--admin-topbar-height) + 1rem);
 }
 
 .users-table :is(th, td) {

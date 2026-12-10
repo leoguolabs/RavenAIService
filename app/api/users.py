@@ -414,14 +414,18 @@ class UpdateRegistrationEmailSettingsRequest(BaseModel):
 
 @router.get("", response_model=UserListResponse)
 async def list_users(
+    offset: int = Query(0, ge=0, le=2_147_483_647),
+    limit: int = Query(50, ge=1, le=100),
     _admin: str = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> UserListResponse:
     await user_service.ensure_admin_users(db, admin_auth_manager.list_config_users())
-    users = await user_service.list_users(db)
+    total = await user_service.count_users(db)
+    users = await user_service.list_users(db, offset=offset, limit=limit)
     return UserListResponse(
         message="ok",
         data=[UserProfile.model_validate(u, from_attributes=True) for u in users],
+        total=total,
     )
 
 

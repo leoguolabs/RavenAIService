@@ -374,6 +374,7 @@ class UserListResponse(BaseResponse):
     """用户列表响应"""
 
     data: list[UserProfile] = Field(default_factory=list)
+    total: int
 
 
 class ChatSessionSummary(BaseModel):

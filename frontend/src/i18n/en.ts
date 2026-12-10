@@ -1037,6 +1037,7 @@ export default {
       syncingBtn: 'Syncing…',
       loadingText: 'Loading users...',
       emptyText: 'No users yet',
+      paginationLabel: 'User list pagination',
       colUsername: 'Username',
       colDisplayName: 'Display name',
       colEmail: 'Email',
