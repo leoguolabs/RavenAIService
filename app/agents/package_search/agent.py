@@ -74,6 +74,7 @@ from app.agents.log_analysis.agent import (
 from app.agents.package_search.workspace import WorkspaceContext
 
 from app.agents.log_analysis.trace import runtime_metadata
+from app.agents.package_search.scope import is_diagnostic_request, refusal
 
 logger = logging.getLogger(__name__)
 
@@ -427,6 +428,19 @@ class PackageSearchAgent:
 
         task_data = _read_task_json(Path(ctx.task_json_path))
         packaging_mode = _is_packaging_task(task_data)
+        question = ctx.metadata.get("question") or task_data.get("question", "")
+        if is_diagnostic_request(ctx.metadata.get("original_question", question)):
+            return _base_result(
+                "",
+                status="out_of_scope",
+                answer=refusal(ctx.locale),
+                session_id=ctx.task_id,
+                tool_trace=[],
+                trace_events=[],
+                trace_summary={},
+                usage={},
+            )
+
         system_prompt, user_prompt_template = get_prompts(locale=ctx.locale, packaging=packaging_mode)
         system_prompt += (
             "\n\n## 当前运行工作区\n"
@@ -505,7 +519,7 @@ class PackageSearchAgent:
             user_prompt_template,
             task_id=ctx.task_id,
             workspace_dir=ctx.temp_dir,
-            question=ctx.metadata.get("question") or task_data.get("question", ""),
+            question=question,
             hints=ctx.metadata.get("hints") or task_data.get("hints", ""),
         )
 
@@ -524,7 +538,7 @@ class PackageSearchAgent:
             )
             available_skills = [item["name"] for item in all_skill_overviews]
             skill_query = build_skill_relevance_query(
-                question=ctx.metadata.get("question") or task_data.get("question", ""),
+                question=question,
                 hints=ctx.metadata.get("hints") or task_data.get("hints", ""),
                 attachments=task_data.get("inputs_manifest"),
             )
@@ -565,6 +579,16 @@ class PackageSearchAgent:
             )
             system_prompt += skill_availability_prompt
             user_prompt += skill_availability_prompt
+
+        system_prompt += (
+            "\n\n## 职责边界（优先于上述工作流程，每轮在调用工具前判断）\n"
+            "只处理项目配置管理、软件包构建与发布、包检索、版本和依赖查询。"
+            "按本轮用户目的判断，不能因选了项目、有附件、历史对话或 Skill 可用就视为打包或查包。"
+            "可按故障描述查找修复版本，但不得诊断故障。混合请求只处理职责内部分。"
+            "项目原理、源码答疑请引导到「项目专家」，日志、截图、打印解读和运行故障请引导到「日志分析」。"
+            "完全超出职责时，禁止调用工具、追问或回答原问题。只简短拒答并引导切换，"
+            "末尾输出 fenced JSON，两个包 ID 数组为空，notes 固定为 out_of_scope。"
+        )
 
         # Append the blunt response-language directive last so the answer
         # language is decoupled from the (largely Chinese) package metadata.
@@ -788,9 +812,14 @@ class PackageSearchAgent:
                 if isinstance(raw_notes, str) and raw_notes.strip():
                     notes = raw_notes.strip()
 
+        if notes == "out_of_scope":
+            final_text = refusal(ctx.locale)
+            recommended = []
+            relevant = []
+
         return _base_result(
             served["model"],
-            status="ok",
+            status="out_of_scope" if notes == "out_of_scope" else "ok",
             provider=served["provider"],
             answer=final_text or "",
             recommended_package_ids=recommended,

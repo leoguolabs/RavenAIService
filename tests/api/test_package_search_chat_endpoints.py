@@ -711,3 +711,37 @@ async def test_failed_packaging_followup_reuses_inputs_without_new_upload(monkey
     )]
     assert events[-1]["event"] == "done"
     assert service._jobs["retry-package"].run_id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("attach_log", [False, True])
+async def test_diagnostic_followup_refused_before_model(monkeypatch, tmp_path, attach_log):
+    from app.services.package_search_chat_service import PackageSearchChatService
+
+    service = PackageSearchChatService()
+    ctx = _make_ctx(tmp_path)
+    _patch_service_for_fast_run(monkeypatch, service, ctx, {"project_repo_id": PROJECT_REPO_ID})
+    monkeypatch.setattr("app.services.model_router.candidates", lambda **kw: pytest.fail("model routed"))
+    upload = UploadFile(filename="runtime.log", file=io.BytesIO(b"runtime"))
+    events = [
+        _decode_sse_event(chunk)
+        async for chunk in service.stream(
+            files=[upload] if attach_log else [],
+            message="tp2打印不会停止吗，打印里哪些可以确认小区2正常",
+            session_id="ps-diagnostic",
+            history_json=None,
+            remember=False,
+            project_repo_id=PROJECT_REPO_ID,
+            db=None,
+            user=None,
+        )
+    ]
+    done = next(event for event in events if event["event"] == "done")
+    if attach_log:
+        assert upload.file.closed
+        assert not (tmp_path / "inputs").exists()
+    assert done["result"]["status"] == "out_of_scope"
+    assert done["result"]["tool_trace"] == []
+    assert done["result"]["loaded_skills"] == []
+    assert "项目专家" in done["answer"] and "日志分析" in done["answer"]
+    assert "已完成" not in done["answer"]

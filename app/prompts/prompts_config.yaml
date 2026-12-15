@@ -847,7 +847,7 @@ claude_agent_package_search:
       zh: |
         Task ID: {task_id} Workspace root: {workspace_dir} Question: {question} Hints: {hints}
 
-        请回答上述关于本项目重构包的问题。先判断问题是否仅凭包元数据工具即可回答；是则**不要克隆仓库**，直接用包工具收集事实并回答。仅当问题需要 Git 上下文时，才读取 `task.json` 拿到 `repo_info`、解析clone_url 并克隆（优先 partial clone），且优先用 `git log` /`git show` / `git diff --stat` 等提交记录命令分析；只有提交记录不足以回答时才读源码，并在回答中说明原因。最终回复必须以 fenced JSON（recommended_package_ids / relevant_package_ids / notes）结尾。
+        先判断本轮请求是否属于配置管理职责。仅对职责内的查包请求，判断是否仅凭包元数据工具即可回答；是则**不要克隆仓库**，直接用包工具收集事实并回答。仅当问题需要 Git 上下文时，才读取 `task.json` 拿到 `repo_info`、解析clone_url 并克隆（优先 partial clone），且优先用 `git log` /`git show` / `git diff --stat` 等提交记录命令分析；只有提交记录不足以回答时才读源码，并在回答中说明原因。最终回复必须以 fenced JSON（recommended_package_ids / relevant_package_ids / notes）结尾。
 
 claude_agent_general:
   generic:

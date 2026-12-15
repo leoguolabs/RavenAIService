@@ -593,3 +593,41 @@ def test_packaging_prompts_skip_metadata_first_and_commit_history_gate():
     assert "PublishPackage" in system
     assert "仅当提交记录不足以回答时才读源码" not in system
     assert "先判断问题是否仅凭包元数据工具即可回答" not in user
+
+
+@pytest.mark.parametrize("question", [
+    "分析日志，查看日志记录，分析OM进程总是中断的原因",
+    "Analyze the logs to see why the process stopped",
+])
+async def test_diagnostics_ignore_package_history_and_ocr(tmp_path, question):
+    ctx = _make_ctx(tmp_path, question=question + "\nOCR: 软件包版本")
+    ctx.metadata.update(original_question=question, hints="刚刚检索了整包")
+    ctx.locale = "en"
+    events = [event async for event in PackageSearchAgent().stream(ctx)]
+    assert len(events) == 1
+    assert events[0]["type"] == "final"
+    data = events[0]["data"]
+    assert "Log Analysis" in data["answer"]
+    assert data["recommended_package_ids"] == []
+    assert data["usage"] == {}
+
+
+async def test_scope_refusal_from_model(tmp_path, stub_options):
+    response = '请切换到项目专家。\n```json\n{"recommended_package_ids":[],"relevant_package_ids":[],"notes":"out_of_scope"}\n```'
+    result = await _make_agent([_ResultMessage(response)]).run(_make_ctx(tmp_path, question="SFC 的含义"))
+    assert result["status"] == "out_of_scope"
+    assert "项目专家" in result["answer"]
+    assert "```" not in result["answer"]
+
+
+@pytest.mark.parametrize("question", [
+    "哪个版本修复了OM进程中断？",
+    "查一下解决小区异常的补丁包",
+    "Which package fixes the process crash?",
+    "如何配置日志打印级别？",
+])
+async def test_diagnostic_search_criteria_stay_in_scope(tmp_path, stub_options, question):
+    agent = _make_agent([_ResultMessage("matched")])
+    result = await agent.run(_make_ctx(tmp_path, question=question))
+    assert result["status"] == "ok"
+    assert result["answer"] == "matched"

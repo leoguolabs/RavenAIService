@@ -47,6 +47,7 @@ from app.agents.package_search.agent import (
     PACKAGING_TASK_VALUE_KEYS,
     PackageSearchAgent,
 )
+from app.agents.package_search.scope import is_diagnostic_request
 from app.agents.package_search.workspace import WorkspaceContext, cleanup, prepare
 from app.agents.clarification import (
     ClarificationBinding,
@@ -391,7 +392,12 @@ class PackageSearchChatService:
 
             input_manifest: Optional[Dict[str, Any]] = None
             project_catalog: List[Dict[str, Any]] = []
-            if not uploaded_files and context_meta.get("last_inputs_manifest") and context_meta.get("last_result_status") != "ok":
+            # Diagnostic attachments must not become the next release's inputs.
+            diagnostic = is_diagnostic_request(question)
+            if diagnostic:
+                await self._close_uploads(uploaded_files)
+                packaging_requested = False
+            elif not uploaded_files and context_meta.get("last_inputs_manifest") and context_meta.get("last_result_status") != "ok":
                 from app.services.agent_package_service import workspace_file
 
                 # A failed/rejected plan can be corrected in the same chat
@@ -432,11 +438,13 @@ class PackageSearchChatService:
                 images, session_id=effective_session_id
             )
             images_json = chat_image_store.to_meta_json(stored_images)
-            chat_image_store.materialize_into_workspace(stored_images, ctx.temp_dir)
+            if not diagnostic:
+                chat_image_store.materialize_into_workspace(stored_images, ctx.temp_dir)
 
+            ctx.metadata["original_question"] = question
             question, ocr_meta = await ocr_service.enrich_message(
                 question,
-                images,
+                None if diagnostic else images,
                 user_id=str(getattr(user, "id", None))
                 if getattr(user, "id", None)
                 else None,
@@ -499,7 +507,7 @@ class PackageSearchChatService:
                     "message": (
                         "配置管理员正在检查文件并生成待确认的整包计划..."
                         if packaging_requested
-                        else "配置管理员正在检索项目的重构包..."
+                        else "配置管理员正在核对请求范围..."
                     ),
                 }
             )
@@ -631,7 +639,7 @@ class PackageSearchChatService:
                     result["status"] = "ok"
                     result["error_kind"] = None
                     result["answer"] = result.get("answer") or "整包已发布 / Package published."
-                elif result.get("status") not in {"cancelled", "error"}:
+                elif result.get("status") not in {"cancelled", "error", "out_of_scope"}:
                     result["status"] = "error"
                     result["error_kind"] = "package_not_published"
                     result["answer"] = (result.get("answer") or "") + (
@@ -662,7 +670,9 @@ class PackageSearchChatService:
 
             await self._persist_job_result(job, result, answer_text)
             persisted = True
-            self._touch_context(job.session_id, result=result, answer=answer_text)
+            # A refusal must not change whether a previous package can be retried.
+            if result.get("status") != "out_of_scope":
+                self._touch_context(job.session_id, result=result, answer=answer_text)
 
             job.events.append(
                 {
@@ -1778,6 +1788,8 @@ class PackageSearchChatService:
         context_meta: Dict[str, Any],
     ) -> str:
         status = result.get("status") or "unknown"
+        if status == "out_of_scope":
+            return result["answer"]
         project = (
             context_meta.get("project_name")
             or context_meta.get("project_code")

@@ -4,6 +4,17 @@ The internal key remains `package_search`; the user-facing name is 配置管理�
 Configuration Manager. Project-scoped search and uploaded-release packaging use
 the configured real Agent runtime and model.
 
+## Scope checks
+
+Each turn is checked against the current user request. Explicit diagnostic
+questions such as interpreting runtime prints are declined before Agent model
+routing or tool use. History and OCR text do not override this check. A fault
+description can still be a search criterion when looking for a fix or release.
+For less explicit requests the runtime prompt instructs the model to decline
+unrelated work with empty package ID lists and `notes: "out_of_scope"`.
+Chat displays the referral to Project Expert or Log Analysis directly, without
+a search completion banner. The user chooses whether to switch agents.
+
 ## Agent packaging
 
 `POST /api/v1/ai-chat/package-search/stream` accepts multipart `message`, optional
