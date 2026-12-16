@@ -147,7 +147,9 @@ component subdirectories, e.g. `M3,UBOOT,BSP,FPGA,基站软件`.
 Changing the bind requires recreating the backend.
 
 Select the project and include the exact configured directory in a build
-request. The service stages component files into the session workspace with
+request. For example, replace the placeholder in
+「请用 <目录> 下的组件试打 V3.0.0.2 的电性件和正样件两个软件全量包」.
+The service stages component files into the session workspace with
 relative paths and SHA-256 values. Name a root archive explicitly to include it
 as a reference. Nested releases such as `history/V3.0.0.2Firmware.tar.gz` also
 require their relative path in the request. Uploads take precedence. No build

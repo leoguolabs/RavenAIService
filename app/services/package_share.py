@@ -11,10 +11,17 @@ from fastapi import UploadFile
 def requested_share(question: str, project_code: str) -> Path | None:
     configured = os.getenv("RAVEN_PACKAGE_SHARE_PATH", "").rstrip("/")
     if not configured or not re.search(
-        re.escape(configured) + r"/?(?=$|下的|里面|中的|目录|路径|[\s，。；、！？”’》)）`'\";,!?])", question
+        re.escape(configured) + r"/?(?=$|下(?:面)?的|里面|中的|目录|路径|[\s，。；、！？”’》)）`'\";,!?])", question
     ):
         return None
-    if not re.search(r"制包|(?:打|生成|制作|组).{0,12}包|\b(build|pack|package|repack)\b", question, re.I):
+    # Versions and multiple hardware variants can separate the verb from the package type.
+    if not re.search(
+        r"制包|(?:打|生成|制作|组).{0,12}包"
+        r"|(?:打|生成|制作|构建|组装)[^，。；！？,;!?\n]{0,64}(?:软件|固件|全量|补丁)包"
+        r"|\b(build|pack|package|repack)\b",
+        question,
+        re.I,
+    ):
         return None
     if not project_code or project_code != os.getenv("RAVEN_PACKAGE_SHARE_PROJECT"):
         raise ValueError("该共享目录未授权给当前项目 / Share unavailable for this project")

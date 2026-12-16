@@ -237,6 +237,14 @@ async def test_shared_release_staging_is_project_bound_and_preserves_paths(tmp_p
     monkeypatch.setattr(settings, 'disk_reserve_bytes', 0)
     question = f'用 {root}/ 这个路径下的组件包打一个固件包'
     assert requested_share(question, 'oam_lx11ab') == root
+    for request in (
+        f'用 {root}下面的散件打一个 V3.0.0.255 电性件软件全量包',
+        f'请用 {root} 下的组件试打 V3.0.0.2 的电性件和正样件两个软件全量包',
+    ):
+        assert requested_share(request, 'oam_lx11ab') == root
+        with pytest.raises(ValueError):
+            requested_share(request, 'another_project')
+    assert requested_share(f'查看 {root} 中 V3.0.0.2 的电性件软件全量包', 'oam_lx11ab') is None
     assert requested_share(f'查看 {root}', 'oam_lx11ab') is None
     assert requested_share(f'打包 {root}/../other', 'oam_lx11ab') is None
     with pytest.raises(ValueError):
