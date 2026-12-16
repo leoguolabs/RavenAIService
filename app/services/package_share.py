@@ -64,11 +64,15 @@ def _raise_io(error: OSError) -> None:
 
 
 def _is_component(path: Path, question: str) -> bool:
-    # Release-level archives are outputs. An archive inside a component
-    # directory can instead contain the individual binaries to extract.
+    # Prior releases and patches can also be nested in a results folder.
+    # Only an explicit relative path may opt such an archive back in.
     name = path.name.lower()
     if name.endswith((".tgz", ".tar.gz", ".zip")):
-        return len(path.parts) > 1 or path.name in question
+        release = re.fullmatch(r"v\d+(?:\.\d+){3}(?:firmware|_[\w-]+)?\.(?:tar\.gz|tgz|zip)", name)
+        if len(path.parts) == 1 or release:
+            reference = re.escape(path.as_posix())
+            return bool(re.search(rf"(?<![\w./-]){reference}(?![\w./-])", question, re.ASCII))
+        return True
     return name == "script.txt" or path.suffix.lower() in {
         ".bin", ".bsp", ".img", ".ssbl", ".deb", ".itb", ".bit",
     }

@@ -242,6 +242,9 @@ async def test_shared_release_staging_is_project_bound_and_preserves_paths(tmp_p
     with pytest.raises(ValueError):
         requested_share(question, 'another_project')
     (root / 'V3.0.0.2.tar.gz').write_bytes(b'previous')
+    (root / '历史').mkdir()
+    for name in ('V3.0.0.2.tar.gz', 'V3.0.0.255Firmware.tar.gz', 'V3.0.0.2_zhengyang.tar.gz'):
+        (root / '历史' / name).write_bytes(b'previous')
     for folder in ['正样件', '电性件']:
         (root / folder).mkdir()
         (root / folder / 'fpga.bin').write_bytes(folder.encode())
@@ -251,6 +254,12 @@ async def test_shared_release_staging_is_project_bound_and_preserves_paths(tmp_p
     manifest = await PackageSearchChatService()._stage_uploaded_inputs(ctx, uploads, run_id='build', shared=True)
     assert {r['source_relative_path'] for r in manifest['inputs']} == {'正样件/fpga.bin', '电性件/fpga.bin'}
     assert len({r['sha256'] for r in manifest['inputs']}) == 2
+    selected = open_components(root, 10, question + '，参考 V3.0.0.2.tar.gz')
+    try:
+        assert [f.filename for f in selected if f.filename.endswith('.tar.gz')] == ['V3.0.0.2.tar.gz']
+    finally:
+        for upload in selected:
+            await upload.close()
     (root / 'escape.bin').symlink_to(tmp_path / 'task.json')
     with pytest.raises(OSError):
         open_components(root, 10, question)

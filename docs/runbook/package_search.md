@@ -145,7 +145,9 @@ Changing the bind requires recreating the backend.
 Select the project and include the exact configured directory in a build
 request. The service stages component files into the session workspace with
 relative paths and SHA-256 values. Name a root archive explicitly to include it
-as a reference. Uploads take precedence. No build writes to the share.
+as a reference. Nested releases such as `history/V3.0.0.2Firmware.tar.gz` also
+require their relative path in the request. Uploads take precedence. No build
+writes to the share.
 For LX11A/B-OM legacy releases, use a single physical payload with ordered
 `file_attrs` for repeated targets. Preserve wire version strings and
 `PacketAtttir`. The validator checks truncated MD5 values as well as SHA-256.
