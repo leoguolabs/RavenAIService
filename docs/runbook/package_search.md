@@ -45,6 +45,10 @@ reveal its clone token. Trace masking also covers HTTP and bare GitLab PATs.
 
 The legacy builder's `package-projects.json` ships as a server resource for
 standalone compatibility. The shared Skill contains no project catalog.
+When a project Skill only describes the retired `BuildConfirmedFullPackage`
+tool, packaging turns append the current publication contract from the bundled
+Skill. The project Skill remains available for component evidence and review
+requirements. Publication still requires the server confirmation card.
 Chat packaging uses the evidence for the current project to determine component
 IDs and versions. The publishing tool currently accepts flat TGZ packages with
 a root `si.ini` manifest. A different wire format requires its own validation

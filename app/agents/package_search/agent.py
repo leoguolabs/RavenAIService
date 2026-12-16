@@ -275,6 +275,28 @@ def _read_task_json(path: Path) -> Dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
+def _legacy_builder_guidance(workspace: Path) -> str:
+    """Keep project evidence while supplying the current publisher's missing schema."""
+    skill = Path("full-package-build") / "SKILL.md"
+    selected = workspace / ".claude" / "skills" / skill
+    try:
+        instructions = selected.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return ""
+    if "BuildConfirmedFullPackage" not in instructions or "PublishPackage" in instructions:
+        return ""
+    builtin = Path(__file__).parent / "builtin_skills" / skill
+    contract = builtin.read_text(encoding="utf-8").partition("## Raven 发布工具的格式约定")[2]
+    return (
+        "\n\n## 当前打包接口与旧版项目 Skill 的兼容规则\n"
+        "项目 Skill 所述 BuildConfirmedFullPackage 及其签名计划流程已下线。"
+        "保留项目的组件依据和确认要求，缺少必要决定时先向用户澄清。"
+        "在工作区构建并调用 mcp__agent_package__PublishPackage(plan_path, artifact_path)，"
+        "由服务端校验并等待用户确认后才可发布。不得自行签名或跳过确认。\n"
+        + contract
+    )
+
+
 def _workspace_has_materialized_skills(cwd: str) -> bool:
     skills_dir = Path(cwd) / ".claude" / "skills"
     if not skills_dir.is_dir():
@@ -579,6 +601,8 @@ class PackageSearchAgent:
             )
             system_prompt += skill_availability_prompt
             user_prompt += skill_availability_prompt
+            if packaging_mode and "full-package-build" in materialized_skills:
+                system_prompt += _legacy_builder_guidance(Path(ctx.temp_dir))
 
         system_prompt += (
             "\n\n## 职责边界（优先于上述工作流程，每轮在调用工具前判断）\n"

@@ -345,6 +345,13 @@ def test_agent_materializes_skills_layers_prompts_and_reuses_trace_seq(
     from app.services import skills_service
 
     ctx = _make_ctx(tmp_path, question="请制作整包")
+    selected = Path(ctx.temp_dir) / ".claude" / "skills" / "full-package-build" / "SKILL.md"
+    selected.parent.mkdir(parents=True, exist_ok=True)
+    selected.write_text(
+        "调用 mcp__package_builder__BuildConfirmedFullPackage" if selected_by_relevance
+        else "调用 mcp__agent_package__PublishPackage",
+        encoding="utf-8",
+    )
     Path(ctx.task_json_path).write_text(
         json.dumps(
             {
@@ -430,6 +437,11 @@ def test_agent_materializes_skills_layers_prompts_and_reuses_trace_seq(
         captured["user_prompt"]
     )
     assert "Agent 执行打包" in captured["system_prompt"]
+    assert ("旧版项目 Skill 的兼容规则" in captured["system_prompt"]) == selected_by_relevance
+    if selected_by_relevance:
+        assert "FileMD5_<n>" in captured["system_prompt"]
+        assert "不得自行签名或跳过确认" in captured["system_prompt"]
+        assert "BuildConfirmedFullPackage" in selected.read_text(encoding="utf-8")
     assert "Bash/Python" in captured["system_prompt"]
     assert "未关联代码仓库" in captured["system_prompt"]
 
