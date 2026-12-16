@@ -22,7 +22,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.agents.openai_bridge import _LoopbackServer
-from app.agents.magpie_task_routing import TaskRoute, inference_path
+from app.agents.magpie_task_routing import TaskRoute, inference_path, provider_disabled, read_gateway_error
 from app.services.magpie_routing_policy import TaskRoutingPolicy
 from app.services.openai_task_admission import ADMISSION_HEADER, TaskAdmission, current_admission
 
@@ -33,7 +33,7 @@ class GatewayRequestError(RuntimeError):
 
 def gateway_error(config: "GatewayConfig", status: int, body: bytes = b"") -> GatewayRequestError:
     # Inspect a bounded error response for known causes, but emit only our own text.
-    disabled = status == 404 and b"switched off" in body.lower()
+    disabled = provider_disabled(status, body)
     reasons = {
         401: "网关认证失败 / Gateway authentication failed",
         403: "网关拒绝访问此模型 / Gateway denied access to this model",
@@ -134,22 +134,15 @@ def create_gateway_app(config: GatewayConfig, token: str, client: httpx.AsyncCli
             if response.is_success:
                 on_error(None)  # A CLI retry recovered; do not blame a later failure on this request.
             else:
-                # Errors are small JSON bodies, but bound reads even for a broken upstream.
-                body = bytearray()
                 on_error(gateway_error(config, response.status_code))
                 try:
-                    async for chunk in response.aiter_bytes():
-                        body.extend(chunk[:max(0, 16384 - len(body))])
-                        if len(body) >= 16384:
-                            break
-                except httpx.HTTPError:
-                    pass  # The HTTP status remains useful even if the error body is truncated.
+                    body = await read_gateway_error(response)
                 finally:
                     if prepared:
                         await prepared.close()
                     else:
                         await response.aclose()
-                error = gateway_error(config, response.status_code, bytes(body))
+                error = gateway_error(config, response.status_code, body)
                 on_error(error)
                 # Both CLIs understand their native error envelopes. Do not expose raw bodies.
                 message = str(error)

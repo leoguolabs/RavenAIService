@@ -24,6 +24,23 @@ def inference_path(path: str) -> bool:
         path.startswith("v1beta/models/") and path.endswith((":generateContent", ":streamGenerateContent")))
 
 
+async def read_gateway_error(response: httpx.Response) -> bytes:
+    """Bound error inspection even if an upstream sends a broken response."""
+    body = bytearray()
+    try:
+        async for chunk in response.aiter_bytes():
+            body.extend(chunk[:16384 - len(body)])
+            if len(body) >= 16384:
+                break
+    except httpx.HTTPError:
+        pass  # Preserve the status even when the body is truncated.
+    return bytes(body)
+
+
+def provider_disabled(status: int, body: bytes) -> bool:
+    return status == 404 and b"switched off" in body.lower()
+
+
 def model_ref(response: httpx.Response) -> str:
     provider = response.headers.get("x-magpie-provider", "")
     model = response.headers.get("x-magpie-model", "")
@@ -226,7 +243,9 @@ class TaskRoute:
                 target = p.backup_model if await overload.cooling(self.base_url, p) else p.local_group
             if not target:
                 target = p.degraded_group if await overload.cooling(self.base_url, p) else p.entry_group
-            for attempt in range(2):
+            # At most local -> explicit backup -> degraded group. A group
+            # error is terminal, including when all its members are disabled.
+            for attempt in range(3):
                 out_path, out_body = retarget(path, body, target)
                 request = self.client.build_request(method, f"{self.base_url.rstrip('/')}/{out_path}",
                     content=out_body, headers=headers, params=params)
@@ -244,6 +263,21 @@ class TaskRoute:
                         continue
                     raise
                 prepared = Prepared(response, self.lock)
+                if response.status_code == 404 and not target.startswith("group/"):
+                    error_body = await read_gateway_error(response)
+                    await response.aclose()
+                    if provider_disabled(response.status_code, error_body):
+                        # Magpie rejects disabled providers before provider fallback.
+                        # Keep the invocation lock and retry only this inference.
+                        prepared = None
+                        target = p.degraded_group
+                        continue
+                    # The stream has been consumed. Preserve the diagnostic for the bridge.
+                    headers_404 = response.headers.copy()
+                    headers_404.pop("content-encoding", None)
+                    headers_404.pop("content-length", None)
+                    prepared.response = httpx.Response(404, headers=headers_404, content=error_body, request=request)
+                    return prepared
                 actual = model_ref(response)
                 if response.is_success and not actual:
                     raise httpx.RemoteProtocolError("Magpie did not identify the serving model")

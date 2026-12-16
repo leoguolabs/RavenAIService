@@ -355,3 +355,51 @@ async def test_auxiliary_requests_and_explicit_overrides_do_not_select_task():
 ])
 def test_speed_counts_model_content_not_heartbeats(payload, expected):
     assert output_text(payload) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pinned", ["", "cloud/strong", "other/pinned"])
+async def test_disabled_provider_uses_cloud_group_once_and_pins_replacement(pinned):
+    sent = []
+    messages = [{"role": "tool", "content": "existing result", "tool_call_id": "call-1"}]
+
+    async def upstream(request):
+        payload = json.loads(request.content)
+        assert payload["messages"] == messages
+        model = payload["model"]
+        sent.append(model)
+        if model == "group/local":
+            return httpx.Response(503)
+        if model in {"cloud/strong", "other/pinned"}:
+            return httpx.Response(404, json={"error": {"message": "Provider is switched off in Magpie"}})
+        return reply("deepseek/flash")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as client:
+        route = TaskRoute("http://magpie", client, policy())
+        route.pinned = pinned or "yinhe/local"
+        for _ in range(2):
+            result = await route.prepare("POST", "v1/chat/completions", json.dumps({"messages": messages}).encode(), {}, [])
+            await result.close()
+        initial = [pinned] if pinned else ["group/local", "cloud/strong"]
+        assert sent == initial + ["group/cloud", "deepseek/flash"]
+        assert route.pinned == "deepseek/flash" and not route.lock.locked()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("disabled", [False, True])
+async def test_cloud_group_failure_is_terminal_and_other_404s_are_preserved(disabled):
+    sent = []
+
+    async def upstream(request):
+        sent.append(json.loads(request.content)["model"])
+        return httpx.Response(404, text="provider switched off" if disabled else "missing response")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(upstream)) as client:
+        route = TaskRoute("http://magpie", client, policy())
+        route.pinned = "cloud/strong"
+        result = await route.prepare("POST", "v1/responses", b"{}", {}, [])
+        assert result.response.status_code == 404
+        body = b"".join([chunk async for chunk in result.chunks()])
+        assert body == (b"provider switched off" if disabled else b"missing response")
+        assert sent == (["cloud/strong", "group/cloud"] if disabled else ["cloud/strong"])
+        assert not route.lock.locked()

@@ -69,7 +69,7 @@ Antigravity 的首次调用注入已注册 MCP 工具的名称及参数 schema�
 
 `python scripts/configure-magpie-task-routing.py` 预览配置，追加 `--apply` 才保存。它将四个 `raven-task-*` 组改为固定顺序，并显式清空 classifier 和 rules，不再按任务复杂度、意图或图片规则分类。保存前在 `data/magpie-routing-backups/` 创建权限 0600 的私有回滚副本，其中含网关密钥，禁止提交或输出内容。供应商凭据、OpenAI 余额保护及各 Agent 执行器保持原配置。
 
-默认入口改为 `group/raven-task-yinhe`，只含银河 `yinhe-thinking`；Raven 的 `entry_group` 与 `local_group` 同为此组。默认新任务直接尝试银河，不产生分类模型调用。银河慢速或不可用时请求 OpenAI，OpenAI 不满足余额门槛或不可用时由供应商 fallback 转 DeepSeek。`raven-task-cloud` 按 OpenAI、DeepSeek 顺序兜底。旧 `raven-task-local`、`raven-task-intent` ID 保留为银河、OpenAI、DeepSeek 顺序兼容入口，均不再分类。
+默认入口改为 `group/raven-task-yinhe`，只含银河 `yinhe-thinking`；Raven 的 `entry_group` 与 `local_group` 同为此组。默认新任务直接尝试银河，不产生分类模型调用。银河慢速或不可用时请求 `backup_model`（脚本默认 OpenAI）。Magpie 停用供应商时会在供应商 fallback 之前拒绝直连。若备用模型或任务已固定的云端模型返回明确的停用错误（404 且包含 `switched off`），Raven 通过 `degraded_group` 重试当前推理一次，成功后固定实际模型。普通 404 和备用组错误直接返回。长期停用 OpenAI 时，可将 `backup_model` 设为 Magpie 目录中启用的 DeepSeek 完整模型 ID，避免每次切换先遇到 404。`raven-task-cloud` 按 OpenAI、DeepSeek 顺序兜底。旧 `raven-task-local`、`raven-task-intent` ID 保留为银河、OpenAI、DeepSeek 顺序兼容入口，均不再分类。
 
 `agent_runtime.task_routing` 仅在选择其 `entry_group` 时启用。每次执行器 invocation 固定实际返回模型，工具后续请求沿用同一个实际模型；显式模型覆盖仍可退出该策略。切到备用后，即使银河恢复、冷却结束，该 invocation 也不再回到银河。并发推理在任务内串行，不同任务互不占用此锁。
 
