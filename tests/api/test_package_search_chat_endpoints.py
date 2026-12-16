@@ -745,3 +745,38 @@ async def test_diagnostic_followup_refused_before_model(monkeypatch, tmp_path, a
     assert done["result"]["loaded_skills"] == []
     assert "项目专家" in done["answer"] and "日志分析" in done["answer"]
     assert "已完成" not in done["answer"]
+
+
+@pytest.mark.asyncio
+async def test_named_release_directory_triggers_packaging_without_upload(monkeypatch, tmp_path):
+    from app.config import settings
+    from app.services.package_search_chat_service import PackageSearchChatService
+
+    ctx = _make_ctx(tmp_path)
+    share = tmp_path / "release"
+    share.mkdir()
+    (share / "m3.bin").write_bytes(b"m3")
+    monkeypatch.setenv("RAVEN_PACKAGE_SHARE_PROJECT", "proj-a")
+    monkeypatch.setenv("RAVEN_PACKAGE_SHARE_PATH", str(share))
+    monkeypatch.setattr(settings, "disk_reserve_bytes", 0)
+    service = PackageSearchChatService()
+    meta = {"session_id": "shared-build", "project_repo_id": 7, "project_code": "proj-a"}
+    _patch_service_for_fast_run(monkeypatch, service, ctx, meta)
+    projects = [{"id": 7, "project_code": "proj-a"}, {"id": 8, "project_code": "other"}]
+    monkeypatch.setattr(service, "_discover_package_projects", AsyncMock(return_value=projects))
+    monkeypatch.setattr(service, "_register_chat_run", AsyncMock())
+
+    async def finish(job, ctx):
+        job.events.append({"event": "done", "answer": "staged"})
+        job.done = True
+
+    monkeypatch.setattr(service, "_run_job_async", finish)
+    events = [_decode_sse_event(chunk) async for chunk in service.stream(
+        message=f"请用 {share} 下的组件打一个固件包", session_id="shared-build",
+        history_json=None, remember=False, project_repo_id=7, db=None, user=None,
+    )]
+    assert events[-1]["event"] == "done"
+    job = service._jobs["shared-build"]
+    assert job.project_catalog == projects[:1]
+    assert job.input_manifest["inputs"][0]["source_relative_path"] == "m3.bin"
+    assert json.loads(Path(ctx.task_json_path).read_text())["packaging_requested"] is True

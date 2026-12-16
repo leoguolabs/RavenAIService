@@ -130,3 +130,22 @@ download the TGZ and independently compare
 payloads/si.ini/hash. Test switching away and reopening while running and while
 waiting for confirmation, completed history in another page, and failed history.
 A healthy container or synthetic model fixture alone is not end-to-end proof.
+
+### Read-only release directory
+
+Overlay `docker-compose.package-share.yml` on the backend with
+`RAVEN_PACKAGE_SHARE_PATH` set to a pre-mounted absolute release directory,
+`RAVEN_PACKAGE_SHARE_GID` to its read group and `RAVEN_PACKAGE_SHARE_PROJECT`
+to the registered project code. The bind is visible to backend processes.
+Expose only a dedicated input directory approved for these users.
+Use `RAVEN_PACKAGE_SHARE_COMPONENT_DIRS` for a comma-separated list of
+component subdirectories, e.g. `M3,UBOOT,BSP,FPGA,基站软件`.
+Changing the bind requires recreating the backend.
+
+Select the project and include the exact configured directory in a build
+request. The service stages component files into the session workspace with
+relative paths and SHA-256 values. Name a root archive explicitly to include it
+as a reference. Uploads take precedence. No build writes to the share.
+For LX11A/B-OM legacy releases, use a single physical payload with ordered
+`file_attrs` for repeated targets. Preserve wire version strings and
+`PacketAtttir`. The validator checks truncated MD5 values as well as SHA-256.

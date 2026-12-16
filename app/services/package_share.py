@@ -1,0 +1,74 @@
+"""Read a single operator-mounted release directory for Configuration Manager."""
+
+import os
+import re
+import stat
+from pathlib import Path
+
+from fastapi import UploadFile
+
+
+def requested_share(question: str, project_code: str) -> Path | None:
+    configured = os.getenv("RAVEN_PACKAGE_SHARE_PATH", "").rstrip("/")
+    if not configured or not re.search(
+        re.escape(configured) + r"/?(?=$|下的|里面|中的|目录|路径|[\s，。；、！？”’》)）`'\";,!?])", question
+    ):
+        return None
+    if not re.search(r"制包|(?:打|生成|制作|组).{0,12}包|\b(build|pack|package|repack)\b", question, re.I):
+        return None
+    if not project_code or project_code != os.getenv("RAVEN_PACKAGE_SHARE_PROJECT"):
+        raise ValueError("该共享目录未授权给当前项目 / Share unavailable for this project")
+    root = Path(configured)
+    if not root.is_absolute() or ".." in root.parts or root == Path("/"):
+        raise ValueError("无效的共享目录 / Invalid release directory")
+    return root
+
+
+def open_components(root: Path, max_files: int, question: str) -> list[UploadFile]:
+    """Pin regular files without following symlinks, retaining their source paths."""
+    files = []
+    configured = os.getenv("RAVEN_PACKAGE_SHARE_COMPONENT_DIRS", "")
+    selected_dirs = {d.strip() for d in configured.split(",") if d.strip()}
+    try:
+        if not root.is_dir() or root.resolve() != root:
+            raise ValueError("共享目录不可用 / Share is unavailable")
+        for folder, dirs, names, fd in os.fwalk(root, follow_symlinks=False, onerror=_raise_io):
+            dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+            if Path(folder) == root and selected_dirs:
+                dirs[:] = [d for d in dirs if d in selected_dirs]
+            for name in sorted(names):
+                if name.startswith((".", "~$")):
+                    continue
+                relative = (Path(folder) / name).relative_to(root)
+                if not _is_component(relative, question):
+                    continue
+                if len(files) >= max_files:
+                    raise ValueError("共享目录组件过多 / Too many shared inputs")
+                handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+                source = os.fdopen(handle, "rb")
+                if not stat.S_ISREG(os.fstat(handle).st_mode):
+                    source.close()
+                    raise ValueError("不支持的组件类型 / Invalid component file")
+                files.append(UploadFile(file=source, filename=str(relative)))
+        if not files:
+            raise ValueError("共享目录中没有可用组件 / No component inputs found")
+        return files
+    except BaseException:
+        for upload in files:
+            upload.file.close()
+        raise
+
+
+def _raise_io(error: OSError) -> None:
+    raise error
+
+
+def _is_component(path: Path, question: str) -> bool:
+    # Release-level archives are outputs. An archive inside a component
+    # directory can instead contain the individual binaries to extract.
+    name = path.name.lower()
+    if name.endswith((".tgz", ".tar.gz", ".zip")):
+        return len(path.parts) > 1 or path.name in question
+    return name == "script.txt" or path.suffix.lower() in {
+        ".bin", ".bsp", ".img", ".ssbl", ".deb", ".itb", ".bit",
+    }

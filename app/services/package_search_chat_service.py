@@ -47,6 +47,7 @@ from app.agents.package_search.agent import (
     PACKAGING_TASK_VALUE_KEYS,
     PackageSearchAgent,
 )
+from app.services.package_share import open_components, requested_share
 from app.agents.package_search.scope import is_diagnostic_request
 from app.agents.package_search.workspace import WorkspaceContext, cleanup, prepare
 from app.agents.clarification import (
@@ -394,9 +395,17 @@ class PackageSearchChatService:
             project_catalog: List[Dict[str, Any]] = []
             # Diagnostic attachments must not become the next release's inputs.
             diagnostic = is_diagnostic_request(question)
+            share = None
+            if not diagnostic and not uploaded_files:
+                share = requested_share(question, ctx.project_code)
             if diagnostic:
                 await self._close_uploads(uploaded_files)
                 packaging_requested = False
+            elif share:
+                uploaded_files = await asyncio.to_thread(
+                    open_components, share, _PACKAGE_UPLOAD_MAX_FILES, question
+                )
+                packaging_requested = True
             elif not uploaded_files and context_meta.get("last_inputs_manifest") and context_meta.get("last_result_status") != "ok":
                 from app.services.agent_package_service import workspace_file
 
@@ -411,7 +420,7 @@ class PackageSearchChatService:
             if packaging_requested:
                 if uploaded_files:
                     input_manifest = await self._stage_uploaded_inputs(
-                        ctx, uploaded_files, run_id=run_id
+                        ctx, uploaded_files, run_id=run_id, shared=share is not None
                     )
                 ctx.metadata["inputs_manifest"] = input_manifest
                 context_meta["last_inputs_manifest"] = input_manifest.get(
@@ -420,6 +429,8 @@ class PackageSearchChatService:
                 context_meta["updated_at"] = datetime.utcnow().isoformat()
                 self._save_context(effective_session_id, context_meta)
                 project_catalog = await self._discover_package_projects(db)
+                if any("source_relative_path" in row for row in input_manifest["inputs"]):
+                    project_catalog = [p for p in project_catalog if p["project_code"] == ctx.project_code]
                 yield self._sse_event(
                     {
                         "event": "package_search_status",
@@ -1378,6 +1389,7 @@ class PackageSearchChatService:
         files: List[UploadFile],
         *,
         run_id: str,
+        shared: bool = False,
     ) -> Dict[str, Any]:
         """Chunk-copy one packaging turn into its workspace and hash every input."""
         if not files:
@@ -1436,6 +1448,7 @@ class PackageSearchChatService:
                         "upload_id": upload_id,
                         "index": index,
                         "original_name": original_name,
+                        **({"source_relative_path": upload.filename} if shared else {}),
                         "stored_name": destination.name,
                         "path": str(destination),
                         "relative_path": str(destination.relative_to(ctx.temp_dir)),
@@ -1446,7 +1459,7 @@ class PackageSearchChatService:
                         ),
                     }
                 )
-        except Exception:
+        except (Exception, asyncio.CancelledError):
             # Starlette owns every UploadFile; close any not yet visited before
             # deleting the partial turn so request temp files are not leaked.
             for upload in files:

@@ -1,0 +1,16 @@
+# Optional read-only input for Configuration Manager. Only bind the approved release directory.
+services:
+  backend:
+    group_add:
+      - "${RAVEN_PACKAGE_SHARE_GID:?Set the read-only group of the mounted share}"
+    environment:
+      RAVEN_PACKAGE_SHARE_PATH: ${RAVEN_PACKAGE_SHARE_PATH:?Set the approved absolute release directory}
+      RAVEN_PACKAGE_SHARE_PROJECT: ${RAVEN_PACKAGE_SHARE_PROJECT:?Set its project code}
+      RAVEN_PACKAGE_SHARE_COMPONENT_DIRS: ${RAVEN_PACKAGE_SHARE_COMPONENT_DIRS:-}
+    volumes:
+      - type: bind
+        source: ${RAVEN_PACKAGE_SHARE_PATH}
+        target: ${RAVEN_PACKAGE_SHARE_PATH}
+        read_only: true
+        bind:
+          create_host_path: false

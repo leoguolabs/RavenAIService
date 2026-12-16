@@ -61,11 +61,13 @@ def _evidence(value: Any) -> list[str]:
     return [_text(item, "evidence", limit=4000) for item in value]
 
 
-def _hash_stream(stream: BinaryIO) -> str:
+def _hash_stream(stream: BinaryIO) -> tuple[str, str]:
     digest = hashlib.sha256()
+    legacy_md5 = hashlib.md5(usedforsecurity=False)
     for chunk in iter(lambda: stream.read(1024 * 1024), b""):
         digest.update(chunk)
-    return digest.hexdigest()
+        legacy_md5.update(chunk)
+    return digest.hexdigest(), legacy_md5.hexdigest()[:8]
 
 
 def validate_agent_package(
@@ -124,6 +126,7 @@ def validate_agent_package(
     used: set[str] = set()
     names: set[str] = {"si.ini"}
     attrs: set[int] = set()
+    legacy = code == "oam_lx11ab" and plan["packet_attr"] in (1001, 1003)
     for item in components:
         if not isinstance(item, dict):
             raise AgentPackageError("Invalid component")
@@ -131,11 +134,23 @@ def validate_agent_package(
         if upload_id not in manifest:
             raise AgentPackageError("Component references an unknown upload_id")
         name = _name(item.get("output_name"))
-        attr = _number(item.get("file_attr"), "FileAttr")
-        if name in names or attr in attrs:
+        script = (
+            legacy and name == "script.txt" and plan["packet_attr"] == 1001
+            and item.get("file_attr") is None
+        )
+        attr = None if script else _number(item.get("file_attr"), "FileAttr")
+        targets = [] if script else [attr]
+        if "file_attrs" in item:
+            targets = item["file_attrs"]
+            if not legacy or script or not isinstance(targets, list) or not 1 <= len(targets) <= 256:
+                raise AgentPackageError("Invalid file_attrs")
+            targets = [_number(value, "FileAttr") for value in targets]
+            if targets[0] != attr:
+                raise AgentPackageError("file_attr must match the first logical target")
+        if name in names or attrs.intersection(targets) or len(set(targets)) != len(targets):
             raise AgentPackageError("Duplicate output name or FileAttr")
         names.add(name)
-        attrs.add(attr)
+        attrs.update(targets)
         used.add(upload_id)
         digest = str(item.get("sha256") or "").lower()
         if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
@@ -145,6 +160,7 @@ def validate_agent_package(
             "component_key": _text(item.get("component_key"), "component_key"),
             "output_name": name,
             "file_attr": attr,
+            **({"file_attrs": targets} if "file_attrs" in item else {}),
             "version": _text(item.get("version"), "component version"),
             "sha256": digest,
             "evidence": _evidence(item.get("evidence")),
@@ -187,6 +203,7 @@ def _validate_archive(path: Path, plan: dict[str, Any]) -> None:
     found: set[str] = set()
     total = 0
     ini = None
+    checksums = {}
     # Streaming traversal avoids unbounded getmembers() allocation.
     with tarfile.open(path, "r|gz") as archive:
         for member in archive:
@@ -217,10 +234,17 @@ def _validate_archive(path: Path, plan: dict[str, Any]) -> None:
                     if key in ini:
                         raise AgentPackageError(f"Duplicate si.ini key: {key}")
                     ini[key] = value
-            elif _hash_stream(stream) != components[name]["sha256"]:
-                raise AgentPackageError(f"Payload SHA-256 mismatch: {name}")
+            else:
+                digest, checksums[name] = _hash_stream(stream)
+                if digest != components[name]["sha256"]:
+                    raise AgentPackageError(f"Payload SHA-256 mismatch: {name}")
     if found != expected or ini is None:
         raise AgentPackageError("Archive is missing declared payloads or si.ini")
+    if "PacketAtttir" in ini:
+        _validate_legacy_manifest(plan, ini, checksums)
+        return
+    if any("file_attrs" in c or c["file_attr"] is None for c in components.values()):
+        raise AgentPackageError("Logical targets require the legacy wire format")
     values = {
         "Packet_Ver": "V" + plan["version"].lstrip("Vv"),
         "PacketAttr": str(plan["packet_attr"]), "Publisher": plan["publisher"],
@@ -238,6 +262,34 @@ def _validate_archive(path: Path, plan: dict[str, Any]) -> None:
     for key, value in values.items():
         if ini.get(key) != value:
             raise AgentPackageError(f"si.ini {key} differs from review plan")
+
+
+def _validate_legacy_manifest(plan: dict, ini: dict, checksums: dict) -> None:
+    """The LX11 manifest counts logical destinations rather than tar members."""
+    if plan["project_code"] != "oam_lx11ab" or plan["packet_attr"] not in (1001, 1003):
+        raise AgentPackageError("Unexpected legacy manifest")
+    expected = {
+        "Packet_Ver": "V" + plan["version"].lstrip("Vv"),
+        "PacketAtttir": str(plan["packet_attr"]),
+        "Publisher": plan["publisher"],
+    }
+    index = 0
+    for component in plan["components"]:
+        name = component["output_name"]
+        if name == "script.txt":
+            if component["file_attr"] is not None:
+                raise AgentPackageError("Legacy script.txt requires an install directive")
+            expected["[script.txt"] = "/mnt/data/cfg/script.txt;]"
+            continue
+        for target in component.get("file_attrs", [component["file_attr"]]):
+            index += 1
+            expected[f"FileName_{index}"] = name
+            expected[f"FileAttr_{index}"] = str(target)
+            expected[f"FileVer_{index}"] = component["version"]
+            expected[f"FileMD5_{index}"] = checksums[name]
+    expected["FileNumInPacket"] = str(index)
+    if not index or ini != expected:
+        raise AgentPackageError("LX11 si.ini differs from the reviewed targets or payload checksums")
 
 
 def publication_review(plan: dict[str, Any]) -> dict[str, Any]:

@@ -205,3 +205,52 @@ async def test_changed_artifact_during_confirmation_never_publishes(package_case
     with pytest.raises(AgentPackageError):
         await service._publish_agent_package(job, ctx, 'review.json', 'release.tgz', lambda e: None)
     assert not job.artifacts
+
+
+def test_legacy_shared_payload_requires_matching_logical_ids_and_md5(package_case):
+    c = package_case
+    c.projects[0]['project_code'] = c.plan['project_code'] = 'oam_lx11ab'
+    c.plan['packet_attr'] = 1001
+    c.plan['components'][0].update(file_attrs=[909, 910])
+    c.plan_path.write_text(json.dumps(c.plan))
+    checksum = hashlib.md5(b'component', usedforsecurity=False).hexdigest()[:8]
+    ini = ('Packet_Ver=V1.1.0.0;\nPacketAtttir=1001;\nPublisher=GalaxySpace;\nFileNumInPacket=2;\n')
+    for index, attr in enumerate((909, 910), start=1):
+        ini += (f'FileName_{index}=new-payload;\nFileAttr_{index}={attr};\n'
+                f'FileVer_{index}=1.2.30.12.202609170917;\nFileMD5_{index}={checksum};\n')
+    write_archive(c.archive, ini)
+    assert validate(c)['components'][0]['file_attrs'] == [909, 910]
+    for invalid in (ini.replace('910;', '909;'), ini.replace(checksum, 'bad'), ini.replace('PacketAtttir', 'PacketAttr')):
+        write_archive(c.archive, invalid)
+        with pytest.raises(AgentPackageError):
+            validate(c)
+
+
+@pytest.mark.asyncio
+async def test_shared_release_staging_is_project_bound_and_preserves_paths(tmp_path, monkeypatch):
+    from app.services.package_share import open_components, requested_share
+
+    root = tmp_path / '灵犀11A' / '3.0.0.2-Raven'
+    root.mkdir(parents=True)
+    monkeypatch.setenv('RAVEN_PACKAGE_SHARE_PATH', str(root))
+    monkeypatch.setenv('RAVEN_PACKAGE_SHARE_PROJECT', 'oam_lx11ab')
+    monkeypatch.setattr(settings, 'disk_reserve_bytes', 0)
+    question = f'用 {root}/ 这个路径下的组件包打一个固件包'
+    assert requested_share(question, 'oam_lx11ab') == root
+    assert requested_share(f'查看 {root}', 'oam_lx11ab') is None
+    assert requested_share(f'打包 {root}/../other', 'oam_lx11ab') is None
+    with pytest.raises(ValueError):
+        requested_share(question, 'another_project')
+    (root / 'V3.0.0.2.tar.gz').write_bytes(b'previous')
+    for folder in ['正样件', '电性件']:
+        (root / folder).mkdir()
+        (root / folder / 'fpga.bin').write_bytes(folder.encode())
+        (root / folder / '._fpga.bin').write_bytes(b'junk')
+    uploads = open_components(root, 10, question)
+    ctx = SimpleNamespace(task_id='test', task_json_path=tmp_path / 'task.json', temp_dir=tmp_path)
+    manifest = await PackageSearchChatService()._stage_uploaded_inputs(ctx, uploads, run_id='build', shared=True)
+    assert {r['source_relative_path'] for r in manifest['inputs']} == {'正样件/fpga.bin', '电性件/fpga.bin'}
+    assert len({r['sha256'] for r in manifest['inputs']}) == 2
+    (root / 'escape.bin').symlink_to(tmp_path / 'task.json')
+    with pytest.raises(OSError):
+        open_components(root, 10, question)
