@@ -219,23 +219,9 @@ async def lifespan(app: FastAPI):
 
     # 标记上次进程未完成的 chat agent run 为 stale，避免侧边栏无限转圈
     try:
-        from datetime import datetime
-        from sqlalchemy import update
-        from app.models.user import ChatAgentRun
+        from app.services.chat_run_service import mark_interrupted_chat_runs
 
-        async for session in db_manager.get_session():
-            stmt = (
-                update(ChatAgentRun)
-                .where(ChatAgentRun.status.in_(("queued", "running")))
-                .values(
-                    status="stale",
-                    error="server restarted before run completed",
-                    finished_at=datetime.utcnow(),
-                )
-            )
-            result = await session.execute(stmt)
-            stale_count = result.rowcount or 0
-            break
+        stale_count = await mark_interrupted_chat_runs()
         if stale_count:
             logger.info(f"启动检查: 已将 {stale_count} 个未完成的 chat agent run 标记为 stale")
     except Exception as e:

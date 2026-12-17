@@ -1087,6 +1087,24 @@ class PackageSearchChatService:
                 exc,
             )
 
+    @staticmethod
+    def _terminal_status(job: AgentJob) -> str:
+        from app.services.chat_run_service import (
+            RUN_STATUS_CANCELLED,
+            RUN_STATUS_FAILED,
+            RUN_STATUS_SUCCEEDED,
+        )
+
+        agent_status = ""
+        if isinstance(job.result, dict):
+            agent_status = str(job.result.get("status") or "")
+        if agent_status == "cancelled" or (job.cancel_requested and not job.answer):
+            return RUN_STATUS_CANCELLED
+        elif job.error or agent_status in {"error", "failed"}:
+            return RUN_STATUS_FAILED
+        else:
+            return RUN_STATUS_SUCCEEDED
+
     async def _finalize_chat_run(self, job: AgentJob) -> None:
         """Update ``chat_agent_runs`` terminal state and clear active pointer."""
         if not job.run_id:
@@ -1094,23 +1112,9 @@ class PackageSearchChatService:
 
         from app.models.database import db_manager
         from app.models.user import ChatAgentRun
-        from app.services.chat_run_service import (
-            RUN_STATUS_CANCELLED,
-            RUN_STATUS_FAILED,
-            RUN_STATUS_SUCCEEDED,
-            chat_run_service,
-        )
+        from app.services.chat_run_service import chat_run_service
 
-        agent_status = ""
-        if isinstance(job.result, dict):
-            agent_status = str(job.result.get("status") or "")
-        if agent_status == "cancelled" or (job.cancel_requested and not job.answer):
-            terminal_status = RUN_STATUS_CANCELLED
-        elif job.error or agent_status in {"error", "failed"}:
-            terminal_status = RUN_STATUS_FAILED
-        else:
-            terminal_status = RUN_STATUS_SUCCEEDED
-
+        terminal_status = self._terminal_status(job)
         result_model = ""
         if isinstance(job.result, dict):
             model_value = job.result.get("model")
@@ -1234,6 +1238,17 @@ class PackageSearchChatService:
                         images_json=job.images_json,
                         project_code=job.context_meta.get("project_code"),
                     )
+                    # Save the outcome with the reply. Cleanup, usage reporting,
+                    # or a restart can interrupt the later trace finalization.
+                    if job.run_id:
+                        from app.models.user import ChatAgentRun
+
+                        row = await db.get(ChatAgentRun, job.run_id)
+                        if row is not None:
+                            row.status = self._terminal_status(job)
+                            row.answer = answer_text
+                            row.error = job.error
+                            row.finished_at = datetime.utcnow()
                     await db.commit()
                 except Exception:
                     await db.rollback()

@@ -279,3 +279,57 @@ def test_legacy_failed_package_run_restores_without_message_rows(client_with_db,
     second = client.get(f'/api/v1/users/chat-sessions/{session_id}/messages',
                         headers={'Authorization': f'Bearer {token}'})
     assert second.json()['data'] == rows
+
+
+@pytest.mark.parametrize("legacy", [True, False])
+def test_package_reply_survives_interruption_before_finalization(client_with_db, monkeypatch, legacy):
+    from unittest.mock import AsyncMock
+
+    from app.services.chat_run_service import mark_interrupted_chat_runs
+    from app.models.database import db_manager
+    from app.models.user import ChatMessage
+    from app.services.ai_chat_service import ai_chat_service
+    from app.services.package_search_chat_service import AgentJob, PackageSearchChatService
+
+    client, factory = client_with_db
+    token, user_id = _register(client)
+    monkeypatch.setattr(db_manager, "session_factory", factory)
+    monkeypatch.setattr(ai_chat_service, "generate_session_title", AsyncMock(return_value=None))
+    job = AgentJob(
+        session_id=str(uuid.uuid4()), run_id=str(uuid.uuid4()), task_id="package-test",
+        user_id=user_id, remember=True, started_at=0, context_meta={"project_code": "LX11"},
+        question="请直接用共享路径打软件包", answer="已完成工作区试打", result={"status": "success"},
+    )
+
+    async def save_reply():
+        async with factory.begin() as db:
+            db.add(ChatSession(
+                id=job.session_id, user_id=user_id, title=job.question, last_message_at=datetime.utcnow(),
+                message_count=2 if legacy else 0,
+            ))
+            db.add(ChatAgentRun(
+                id=job.run_id, session_id=job.session_id, user_id=user_id, owner_scope=f"user:{user_id}",
+                agent_kind="package_search", status="running", user_message=job.question,
+                started_at=datetime.utcnow(),
+            ))
+            if legacy:
+                db.add_all([
+                    ChatMessage(session_id=job.session_id, role="user", content=job.question),
+                    ChatMessage(session_id=job.session_id, role="ai", content=job.answer),
+                ])
+        if not legacy:
+            await PackageSearchChatService()._persist_job_result(job, job.result, job.answer)
+
+    asyncio.run(save_reply())
+    headers = {"Authorization": f"Bearer {token}"}
+    summary = client.get("/api/v1/users/chat-sessions", headers=headers).json()["data"][0]
+    expected = "stale" if legacy else "succeeded"
+    assert summary["run_status"] == expected
+    assert asyncio.run(mark_interrupted_chat_runs()) == (1 if legacy else 0)
+    assert asyncio.run(mark_interrupted_chat_runs()) == 0
+    response = client.get(f"/api/v1/users/chat-sessions/{job.session_id}/messages", headers=headers)
+    rows = response.json()["data"]
+    assert [row["role"] for row in rows] == ["user", "ai"]
+    assert rows[1]["content"] == job.answer
+    assert rows[1]["run_id"] == job.run_id
+    assert rows[1]["run_status"] == expected

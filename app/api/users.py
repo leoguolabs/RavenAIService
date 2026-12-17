@@ -591,7 +591,9 @@ async def list_chat_sessions(
         summary = ChatSessionSummary.model_validate(session, from_attributes=True)
         latest_run = latest_runs_by_session.get(session.id)
         if latest_run is not None:
-            summary.run_status = latest_run.status
+            # The active-run endpoint uses the same process-local registry below.
+            # A persisted running row alone can outlive its job if finalization fails.
+            summary.run_status = "stale" if latest_run.status == "running" else latest_run.status
             summary.run_agent_kind = latest_run.agent_kind
             summary.run_started_at = latest_run.started_at
             summary.run_updated_at = latest_run.finished_at or latest_run.updated_at

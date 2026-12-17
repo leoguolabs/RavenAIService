@@ -293,6 +293,26 @@ class ChatHistoryService(BaseService):
             for record in records
             if record.role == "ai" and by_answer.get(record.content)
         }
+        # Package exchanges were committed before run finalization. A restart
+        # in that gap leaves a real reply but no run.answer. Match only within
+        # this turn so a repeated request cannot consume a later reply.
+        ordered_runs = sorted(runs, key=lambda run: run.started_at)
+        for index, run in enumerate(ordered_runs):
+            if run.agent_kind != "package_search" or run.status != "stale" or run.answer:
+                continue
+            next_start = ordered_runs[index + 1].started_at if index + 1 < len(ordered_runs) else None
+            for question, reply in zip(records, records[1:]):
+                if question.created_at < run.started_at or question.role != "user":
+                    continue
+                if next_start and reply.created_at >= next_start:
+                    break
+                if reply.role != "ai" or reply.id in matches:
+                    continue
+                if question.content == run.user_message or question.content.startswith(
+                    f"{run.user_message}\n\n[配置管理员] 项目: "
+                ):
+                    matches[reply.id] = run
+                    break
         matched_ids = {run.id for run in matches.values()}
         return matches, [run for run in runs if run.id not in matched_ids]
 

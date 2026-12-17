@@ -25,7 +25,7 @@ from typing import Any, AsyncIterator, Callable, Dict, List, Optional, Tuple
 
 from fastapi import HTTPException, status
 from fastapi.encoders import jsonable_encoder
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.device_agent.permissions import PermissionBroker
@@ -61,6 +61,23 @@ RUN_STATUS_STALE = "stale"
 TERMINAL_RUN_STATUSES = frozenset(
     {RUN_STATUS_SUCCEEDED, RUN_STATUS_FAILED, RUN_STATUS_CANCELLED, RUN_STATUS_STALE}
 )
+
+
+async def mark_interrupted_chat_runs() -> int:
+    """Commit recovery before reporting the number of interrupted runs."""
+    from app.models.database import db_manager
+
+    async with db_manager.session_factory.begin() as session:
+        result = await session.execute(
+            update(ChatAgentRun)
+            .where(ChatAgentRun.status.in_((RUN_STATUS_QUEUED, RUN_STATUS_RUNNING)))
+            .values(
+                status=RUN_STATUS_STALE,
+                error="server restarted before run completed",
+                finished_at=datetime.utcnow(),
+            )
+        )
+        return result.rowcount or 0
 
 
 # ──────────────────────────── ChatRunJob ────────────────────────────
