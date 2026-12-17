@@ -370,7 +370,10 @@ def _clone_project_repo_sync(
     clone_url = project["clone_url"]
     repo_url = project["repo_url"]
     token = project["token"]
-    command = ["git", "clone", "--depth", "1"]
+    command = ["git", "clone"]
+    # Package filenames can refer to commits older than any release tag.
+    if not project.get("package_history"):
+        command.extend(["--depth", "1"])
     if project["default_branch"]:
         command.extend(["--branch", project["default_branch"]])
     command.extend(["--", clone_url, str(partial)])
@@ -444,6 +447,27 @@ def _clone_project_repo_sync(
             shutil.rmtree(partial, ignore_errors=True)
 
 
+def _package_tags(url: str, timeout: int) -> dict:
+    """Query the registered remote even when the workspace is a reused shallow clone."""
+    try:
+        result = subprocess.run(
+            ["git", "ls-remote", "--tags", "--", url],
+            capture_output=True, text=True, timeout=max(1, timeout), check=True,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        )
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return {"tags_error": "remote_tags_unavailable"}
+    refs = {}
+    for line in result.stdout.splitlines():
+        oid, _, ref = line.partition("\trefs/tags/")
+        if ref and re.fullmatch(r"[a-f0-9]{40,64}", oid):
+            refs[ref] = oid
+    return {"tags": {
+        name: refs.get(name + "^{}", oid)
+        for name, oid in refs.items() if not name.endswith("^{}")
+    }}
+
+
 async def clone_project_repo_payload(
     *,
     project_code: str,
@@ -485,6 +509,7 @@ async def clone_project_repo_payload(
             "clone_url": build_clone_url(repo.repo_url, token or None),
             "default_branch": repo.default_branch,
             "token": token,
+            "package_history": agent_key == "package_search" and code == primary_project_code,
         }
 
     payload = await asyncio.to_thread(
@@ -511,6 +536,10 @@ async def clone_project_repo_payload(
             payload.get("reused"),
             payload.get("commit_sha"),
         )
+    if agent_key == "package_search" and not payload.get("error"):
+        payload.update(await asyncio.to_thread(
+            _package_tags, project["clone_url"], settings.agent_repo_clone_timeout_seconds
+        ))
     return payload
 
 

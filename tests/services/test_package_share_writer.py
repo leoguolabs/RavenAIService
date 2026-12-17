@@ -57,6 +57,7 @@ async def test_trial_delivery_precedes_cleanup(tmp_path, monkeypatch, writer_ava
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
+    from app.agents.log_analysis import mcp_tools
     from app.services import package_share_writer as writer
     from app.services import package_search_chat_service as chat
 
@@ -67,10 +68,16 @@ async def test_trial_delivery_precedes_cleanup(tmp_path, monkeypatch, writer_ava
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(writer, "SOCKET", "test.sock")
     monkeypatch.setattr(writer, "ROOT", root)
-    ctx = SimpleNamespace(temp_dir=tmp_path, metadata={}, task_json_path=task, task_id="task")
+    ctx = SimpleNamespace(
+        temp_dir=tmp_path, metadata={}, task_json_path=task, task_id="task", project_code="project"
+    )
+    source = {"project_code": "project", "commit_sha": "abc", "tags": {"release": "abc"}}
+    clone = AsyncMock(return_value=source)
+    monkeypatch.setattr(mcp_tools, "clone_project_repo_payload", clone)
     job = chat.AgentJob(
         session_id="s", task_id="task", context_meta={}, question="试打，不发布",
         user_id=None, remember=False, started_at=0, run_id="current",
+        project_catalog=[{"project_code": "project"}],
         share_root=root, input_manifest={"inputs": [{"source_relative_path": "M3/a.bin"}]},
     )
     data = archive()
@@ -78,6 +85,7 @@ async def test_trial_delivery_precedes_cleanup(tmp_path, monkeypatch, writer_ava
     def build(self, context, *args):
         assert "packaging_publisher" not in context.metadata
         plan = json.loads(task.read_text())
+        assert plan["build_source"] == source
         assert plan["share_dry_run"]
         folder = tmp_path / plan["share_output"]
         folder.mkdir(parents=True)
@@ -103,4 +111,8 @@ async def test_trial_delivery_precedes_cleanup(tmp_path, monkeypatch, writer_ava
         await service._run_job_async(job, ctx)
         assert job.error == "package_write_failed"
         assert not list(root.iterdir())
+    clone.assert_awaited_once_with(
+        project_code="project", workspace_dir=str(tmp_path),
+        primary_project_code="project", agent_key="package_search",
+    )
     assert not (tmp_path / "package_plan").exists()

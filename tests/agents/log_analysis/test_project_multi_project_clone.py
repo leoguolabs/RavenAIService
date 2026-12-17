@@ -319,3 +319,14 @@ async def test_clone_payload_requires_agent_binding(monkeypatch, tmp_path, agent
         "agent_key": agent_key,
     }
     assert not (workspace / "related_repos").exists()
+
+
+def test_package_tags_resolve_annotated_and_lightweight(tmp_path):
+    from app.agents.log_analysis.mcp_tools import _package_tags
+
+    source = tmp_path / "source"
+    commit = _init_git_repo(source)
+    subprocess.run(["git", "-C", str(source), "tag", "plain"], check=True)
+    subprocess.run(["git", "-C", str(source), "tag", "-a", "release", "-m", "tag"], check=True)
+    assert _package_tags(str(source), 10) == {"tags": {"plain": commit, "release": commit}}
+    assert _package_tags(str(tmp_path / "missing"), 10) == {"tags_error": "remote_tags_unavailable"}

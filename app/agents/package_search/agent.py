@@ -541,7 +541,7 @@ class PackageSearchAgent:
             system_prompt += (
                 "\n## 共享目录交付规则（优先于 Skill 中的产物路径和发布步骤）\n"
                 f"本轮每个最终包必须直接保存到工作区 `{task_data['share_output']}/`，先创建目录。"
-                "文件名为 V四段数字[可选 Firmware 或 _zhengyang].tar.gz。只放校验通过的最终包，"
+                "文件名为 V四段数字[可选 Firmware 或 _zhengyang].tar.gz，软件补丁用 V四段数字_Patch.tar.gz。只放校验通过的最终包，"
                 "脚本、参考包和中间结果放在其他目录。不要自行写共享盘，服务会自动写回并返回实际路径。"
                 "回答只报告构建结果，不声称仅保存在工作区或已经写入共享盘。\n"
             )
@@ -624,6 +624,20 @@ class PackageSearchAgent:
             "完全超出职责时，禁止调用工具、追问或回答原问题。只简短拒答并引导切换，"
             "末尾输出 fenced JSON，两个包 ID 数组为空，notes 固定为 out_of_scope。"
         )
+
+        system_prompt += (
+            "\n软件清单、属性编号、组件标签、Git 标签和补丁范围属于配置管理。"
+            "直接核对已绑定项目源码，不受 Client 组件表或已有包列表限制。"
+            "clone_project_repo 返回远端 tags；若 tags_error，明确说明未能核实全部标签。查询组件时列出源码枚举符号、编号和显示名称，不能将 Git 标签当成组件标签。"
+        )
+        if packaging_mode and task_data.get("build_source"):
+            system_prompt += (
+                "\n源码已就绪，读取 task.json 的 build_source、repo/ 和本次输入清单。"
+                "从发布脚本、升级器枚举和分派逻辑查全软件列表及符号、编号、标签。"
+                "归档名有提交号时用 git show 核对该修订，按实际载荷版本文件校验。"
+                "优先用本次原始组件，不能因包库只有一个同版整包而推定必须从它提取。"
+                "只打用户指定的子集，报告纳入项、编号和源码位置。"
+            )
 
         # Append the blunt response-language directive last so the answer
         # language is decoupled from the (largely Chinese) package metadata.

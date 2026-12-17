@@ -170,3 +170,22 @@ The writer verifies the staged file on the share before an exclusive rename.
 Identical bytes reuse the name. Different bytes get a SHA-256 suffix.
 Only enable this overlay for the dedicated LX11 directory. Upload-only turns
 and other projects must not receive writeback access.
+
+### Project-bound SMB paths and repository evidence
+
+Use `RAVEN_PACKAGE_SHARE_URI` for the SMB alias of the default release.
+For additional releases set `RAVEN_PACKAGE_SHARE_ROUTES` to a JSON array.
+Each entry maps one exact `uri` to its read-only container `path` and registered
+`project` code. Optional `folders` limits top-level component directories.
+For writeback, run a separate writer with only that release mounted at
+`/export`. Mount its private socket volume read-only at a distinct backend
+path and set the entry's `writer` to that socket. Omit it for read-only inputs.
+
+A shared build resolves the selected registered repository before the agent
+starts. Inspect `task.json.build_source` for its revision and remote tags.
+A tag listing failure is distinct from an empty tag list. New primary package
+checkouts retain history for inspecting release-specific commits. A reused
+shallow checkout may lack historical objects. When that happens start a fresh
+conversation to get a full checkout. Attribute numbers come from the checked
+revision, including implicit enum values. Verify the actual component version
+inside the archive and keep it separate from the package version.

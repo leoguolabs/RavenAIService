@@ -47,7 +47,7 @@ from app.agents.package_search.agent import (
     PACKAGING_TASK_VALUE_KEYS,
     PackageSearchAgent,
 )
-from app.services.package_share import open_components, requested_share, save_package
+from app.services.package_share import open_components, requested_route, save_package
 from app.agents.package_search.scope import is_diagnostic_request
 from app.agents.package_search.workspace import WorkspaceContext, cleanup, prepare
 from app.agents.clarification import (
@@ -114,6 +114,7 @@ class AgentJob:
     confirmed_plan: Optional[Dict[str, Any]] = None
     artifacts: List[Dict[str, Any]] = field(default_factory=list)
     share_root: Optional[Path] = None
+    share_writer: str = ""
     published_path: Optional[Path] = None
     # Mandatory package confirmation is service-enforced and may be waiting
     # while no SDK Agent is running.  Keep its broker on the Job so cancel()
@@ -397,15 +398,15 @@ class PackageSearchChatService:
             project_catalog: List[Dict[str, Any]] = []
             # Diagnostic attachments must not become the next release's inputs.
             diagnostic = is_diagnostic_request(question)
-            share = None
+            route = None
             if not diagnostic and not uploaded_files:
-                share = requested_share(question, ctx.project_code)
+                route = requested_route(question, ctx.project_code)
             if diagnostic:
                 await self._close_uploads(uploaded_files)
                 packaging_requested = False
-            elif share:
+            elif route:
                 uploaded_files = await asyncio.to_thread(
-                    open_components, share, _PACKAGE_UPLOAD_MAX_FILES, question
+                    open_components, route.root, _PACKAGE_UPLOAD_MAX_FILES, question, route.folders
                 )
                 packaging_requested = True
             elif not uploaded_files and context_meta.get("last_inputs_manifest") and context_meta.get("last_result_status") != "ok":
@@ -422,7 +423,7 @@ class PackageSearchChatService:
             if packaging_requested:
                 if uploaded_files:
                     input_manifest = await self._stage_uploaded_inputs(
-                        ctx, uploaded_files, run_id=run_id, shared=share is not None
+                        ctx, uploaded_files, run_id=run_id, shared=route is not None
                     )
                 ctx.metadata["inputs_manifest"] = input_manifest
                 context_meta["last_inputs_manifest"] = input_manifest.get(
@@ -547,7 +548,8 @@ class PackageSearchChatService:
                 ),
                 input_manifest=input_manifest,
                 project_catalog=project_catalog,
-                share_root=share if os.getenv("RAVEN_PACKAGE_SHARE_WRITEBACK") == "1" else None,
+                share_root=route.root if route and route.writer else None,
+                share_writer=route.writer if route else "",
             )
             self._jobs[effective_session_id] = job
             # Announce run_id to subscribers (replayed by _subscribe) so the
@@ -616,7 +618,7 @@ class PackageSearchChatService:
                     return
                 digest = job.artifacts[0]["sha256"] if job.artifacts else ""
                 saved.append(await asyncio.to_thread(
-                    save_package, workspace, path, job.share_root, digest
+                    save_package, workspace, path, job.share_root, digest, job.share_writer
                 ))
         except Exception:
             logger.exception("Samba writeback failed run_id=%s", job.run_id)
@@ -669,6 +671,21 @@ class PackageSearchChatService:
                 task["packaging_requested"] = True
                 task["projects"] = job.project_catalog
                 task["run_id"] = job.run_id
+                if job.project_catalog and ctx.project_code and any(
+                    item.get("source_relative_path") for item in job.input_manifest["inputs"]
+                ):
+                    from app.agents.log_analysis.mcp_tools import clone_project_repo_payload
+
+                    source = await clone_project_repo_payload(
+                        project_code=ctx.project_code, workspace_dir=str(ctx.temp_dir),
+                        primary_project_code=ctx.project_code, agent_key="package_search",
+                    )
+                    if source.get("error"):
+                        raise ValueError(f"打包源码获取失败 / Source unavailable: {source['error']}")
+                    task["build_source"] = {
+                        key: source[key] for key in ("project_code", "branch", "commit_sha", "path", "tags", "tags_error")
+                        if key in source
+                    }
                 if job.share_root:
                     task["share_output"] = f"package_plan/{job.run_id}"
                     if re.search(r"试打|不发布|不入库|dry[ -]?run|do not publish", job.question, re.I):
@@ -1626,6 +1643,7 @@ class PackageSearchChatService:
         """Remove every value that can make PackageSearchAgent expose builder authority."""
         for key in set(PACKAGING_TASK_VALUE_KEYS) | {
             "input_count",
+            "build_source",
             "share_output",
             "share_dry_run",
             "package_catalog_path",

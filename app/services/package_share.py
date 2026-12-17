@@ -1,20 +1,46 @@
-"""Read a single operator-mounted release directory for Configuration Manager."""
+"""Resolve only operator-mounted release directories for Configuration Manager."""
 
+import json
 import os
 import re
 import stat
+from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import unquote
 
 from fastapi import UploadFile
 
 
-def requested_share(question: str, project_code: str) -> Path | None:
-    configured = os.getenv("RAVEN_PACKAGE_SHARE_PATH", "").rstrip("/")
-    if not configured or not re.search(
-        re.escape(configured) + r"/?(?=$|下(?:面)?的|里面|中的|目录|路径|[\s，。；、！？”’》)）`'\";,!?])", question
-    ):
-        return None
-    # Versions and multiple hardware variants can separate the verb from the package type.
+@dataclass(frozen=True)
+class ReleaseShare:
+    root: Path
+    project: str
+    uri: str = ""
+    folders: str = ""
+    writer: str = ""
+
+
+def configured_shares() -> list[ReleaseShare]:
+    from app.services.package_share_writer import SOCKET
+
+    routes = []
+    default = os.getenv("RAVEN_PACKAGE_SHARE_PATH", "")
+    if default:
+        routes.append(ReleaseShare(
+            Path(default), os.getenv("RAVEN_PACKAGE_SHARE_PROJECT", ""),
+            os.getenv("RAVEN_PACKAGE_SHARE_URI", "").rstrip("/"),
+            os.getenv("RAVEN_PACKAGE_SHARE_COMPONENT_DIRS", ""),
+            SOCKET if os.getenv("RAVEN_PACKAGE_SHARE_WRITEBACK") == "1" else "",
+        ))
+    for item in json.loads(os.getenv("RAVEN_PACKAGE_SHARE_ROUTES", "[]")):
+        routes.append(ReleaseShare(
+            Path(item["path"]), item["project"], item["uri"].rstrip("/"),
+            item.get("folders", ""), item.get("writer", ""),
+        ))
+    return routes
+
+
+def requested_route(question: str, project_code: str) -> ReleaseShare | None:
     if not re.search(
         r"制包|(?:打|生成|制作|组).{0,12}包"
         r"|(?:打|生成|制作|构建|组装)[^，。；！？,;!?\n]{0,64}(?:软件|固件|全量|补丁)包"
@@ -23,19 +49,49 @@ def requested_share(question: str, project_code: str) -> Path | None:
         re.I,
     ):
         return None
-    if not project_code or project_code != os.getenv("RAVEN_PACKAGE_SHARE_PROJECT"):
+    decoded = unquote(question)
+    urls = re.findall(r"(?i)smb://[^\s，。；、！？”’》)）`'\";,!?]+", decoded)
+    matches = []
+    for route in configured_shares():
+        root = route.root
+        local = re.search(
+            r"(?<![\w./-])" + re.escape(str(root))
+            + r"/?(?=$|下(?:面)?的|里面|中的|目录|路径|[\s，。；、！？”’》)）`'\";,!?])",
+            question,
+        )
+        if urls:
+            if not route.uri or not all(url.rstrip("/") == route.uri for url in urls):
+                continue
+        elif not local:
+            continue
+        if not root.is_absolute() or ".." in root.parts or root == Path("/"):
+            raise ValueError("无效的共享目录 / Invalid release directory")
+        matches.append(route)
+    if not matches:
+        if urls or "/mnt/" in question:
+            raise ValueError("打包目录未挂载或未授权，请核对项目和共享路径。未改为检索已有包。 / Share unavailable.")
+        return None
+    if len(matches) != 1 or not project_code or project_code != matches[0].project:
         raise ValueError("该共享目录未授权给当前项目 / Share unavailable for this project")
-    root = Path(configured)
-    if not root.is_absolute() or ".." in root.parts or root == Path("/"):
-        raise ValueError("无效的共享目录 / Invalid release directory")
-    return root
+    return matches[0]
 
 
-def open_components(root: Path, max_files: int, question: str) -> list[UploadFile]:
+def requested_share(question: str, project_code: str) -> Path | None:
+    route = requested_route(question, project_code)
+    return route.root if route else None
+
+
+def open_components(root: Path, max_files: int, question: str, folders: str | None = None) -> list[UploadFile]:
     """Pin regular files without following symlinks, retaining their source paths."""
     files = []
-    configured = os.getenv("RAVEN_PACKAGE_SHARE_COMPONENT_DIRS", "")
+    configured = os.getenv("RAVEN_PACKAGE_SHARE_COMPONENT_DIRS", "") if folders is None else folders
     selected_dirs = {d.strip() for d in configured.split(",") if d.strip()}
+    # A complete match to real folder names is an explicit restriction, never a catalog.
+    subset = re.search(r"只(?:打|包含|取|要)\s*([^，。；;\n]+)", question)
+    if subset:
+        names = {s.strip() for s in re.split(r"和|及|、|\+|,|与", subset.group(1))}
+        if names and names <= selected_dirs:
+            selected_dirs = names
     try:
         if not root.is_dir() or root.resolve() != root:
             raise ValueError("共享目录不可用 / Share is unavailable")
@@ -85,10 +141,9 @@ def _is_component(path: Path, question: str) -> bool:
     }
 
 
-def save_package(workspace: Path, artifact: Path, root: Path, expected_digest: str = "") -> dict:
+def save_package(workspace: Path, artifact: Path, root: Path, expected_digest: str = "", writer: str = "") -> dict:
     """Only send a regular workspace file. The writer chooses the destination basename."""
     import hashlib
-    import json
     import socket
 
     from app.services.agent_package_service import workspace_file
@@ -108,7 +163,7 @@ def save_package(workspace: Path, artifact: Path, root: Path, expected_digest: s
         header = {"name": path.name, "size": info.st_size, "sha256": digest}
         with socket.socket(socket.AF_UNIX) as client:
             client.settimeout(300)
-            client.connect(SOCKET)
+            client.connect(writer or SOCKET)
             client.sendall(json.dumps(header).encode() + b"\n")
             client.sendfile(src, count=info.st_size)
             with client.makefile("rb") as response:

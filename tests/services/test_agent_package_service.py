@@ -271,3 +271,30 @@ async def test_shared_release_staging_is_project_bound_and_preserves_paths(tmp_p
     (root / 'escape.bin').symlink_to(tmp_path / 'task.json')
     with pytest.raises(OSError):
         open_components(root, 10, question)
+
+
+def test_smb_build_routes_are_project_scoped(tmp_path, monkeypatch):
+    from urllib.parse import quote
+    from app.services.package_share import requested_route, open_components
+
+    uri = "smb://samba00.yinhe.local/private.nr_xy/灵犀10AB/V1.0.0.3"
+    monkeypatch.setenv("RAVEN_PACKAGE_SHARE_ROUTES", json.dumps([
+        {"uri": uri, "project": "oam_lx10", "path": str(tmp_path), "folders": "OAM,协议栈,other"}
+    ]))
+    for folder in ["OAM", "协议栈", "other"]:
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "a.tgz").write_bytes(b"component")
+    question = uri + " 请你打一个软件补丁包，只打OAM和协议栈"
+    route = requested_route(question, "oam_lx10")
+    assert route.root == tmp_path
+    assert requested_route(quote(uri, safe="/:") + "/ 打包", "oam_lx10") == route
+    assert requested_route(uri + " 查一下已有版本", "oam_lx10") is None
+    for path, project in [(uri, "oam_lx11ab"), (uri + "/../x", "oam_lx10"), (uri + "9", "oam_lx10")]:
+        with pytest.raises(ValueError):
+            requested_route(path + " 打一个补丁包", project)
+    files = open_components(route.root, 10, question, route.folders)
+    try:
+        assert {item.filename for item in files} == {"OAM/a.tgz", "协议栈/a.tgz"}
+    finally:
+        for item in files:
+            item.file.close()
