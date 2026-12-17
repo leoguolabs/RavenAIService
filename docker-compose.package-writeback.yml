@@ -1,0 +1,33 @@
+# Opt-in overlay after docker-compose.package-share.yml. Backend keeps its read-only bind.
+services:
+  backend:
+    environment:
+      RAVEN_PACKAGE_SHARE_WRITEBACK: "1"
+    volumes:
+      - package_writer_socket:/run/raven-package-writer:ro
+    depends_on:
+      package-writer:
+        condition: service_healthy
+  package-writer:
+    image: ${DOCKERHUB_NAMESPACE:-galaxyspaceai}/raven-backend:${IMAGE_TAG:-local}
+    entrypoint: ["python", "-B", "/app/app/services/package_share_writer.py"]
+    user: "0:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    read_only: true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "test", "-S", "/run/raven-package-writer/write.sock"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    volumes:
+      - package_writer_socket:/run/raven-package-writer
+      - type: bind
+        source: ${RAVEN_PACKAGE_SHARE_PATH:?Set the approved release directory}
+        target: /export
+        bind:
+          create_host_path: false
+volumes:
+  package_writer_socket:

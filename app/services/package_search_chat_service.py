@@ -47,7 +47,7 @@ from app.agents.package_search.agent import (
     PACKAGING_TASK_VALUE_KEYS,
     PackageSearchAgent,
 )
-from app.services.package_share import open_components, requested_share
+from app.services.package_share import open_components, requested_share, save_package
 from app.agents.package_search.scope import is_diagnostic_request
 from app.agents.package_search.workspace import WorkspaceContext, cleanup, prepare
 from app.agents.clarification import (
@@ -113,6 +113,8 @@ class AgentJob:
     project_catalog: List[Dict[str, Any]] = field(default_factory=list)
     confirmed_plan: Optional[Dict[str, Any]] = None
     artifacts: List[Dict[str, Any]] = field(default_factory=list)
+    share_root: Optional[Path] = None
+    published_path: Optional[Path] = None
     # Mandatory package confirmation is service-enforced and may be waiting
     # while no SDK Agent is running.  Keep its broker on the Job so cancel()
     # can settle the pending Future immediately instead of waiting for the
@@ -545,6 +547,7 @@ class PackageSearchChatService:
                 ),
                 input_manifest=input_manifest,
                 project_catalog=project_catalog,
+                share_root=share if os.getenv("RAVEN_PACKAGE_SHARE_WRITEBACK") == "1" else None,
             )
             self._jobs[effective_session_id] = job
             # Announce run_id to subscribers (replayed by _subscribe) so the
@@ -596,6 +599,42 @@ class PackageSearchChatService:
 
     # ───────────────────────── Background task ─────────────────────────
 
+    async def _save_shared_outputs(self, job: AgentJob, ctx: WorkspaceContext, result: dict) -> None:
+        workspace = Path(ctx.temp_dir)
+        saved = []
+        try:
+            if job.published_path:
+                paths = [job.published_path]
+            else:
+                # Never search previous turns, source trees, or reference archives.
+                output = workspace / "package_plan" / job.run_id
+                paths = sorted(output.glob("*.tar.gz"))
+            if not paths or len(paths) > 10:
+                raise ValueError("Expected 1–10 current-run packages")
+            for path in paths:
+                if job.cancel_event.is_set():
+                    return
+                digest = job.artifacts[0]["sha256"] if job.artifacts else ""
+                saved.append(await asyncio.to_thread(
+                    save_package, workspace, path, job.share_root, digest
+                ))
+        except Exception:
+            logger.exception("Samba writeback failed run_id=%s", job.run_id)
+            result["share_error"] = True
+            if not job.artifacts:
+                job.error = "package_write_failed"
+                result.update(status="error", error_kind=job.error)
+        result["shared_packages"] = saved
+        notices = [
+            f"已写入 Samba / Saved to Samba: `{item['path']}` ({item['size']} bytes, SHA-256 `{item['sha256']}`)"
+            for item in saved
+        ]
+        if result.get("share_error"):
+            notices.append("Samba 写回未全部完成，请检查产物和挂载。 / Samba writeback incomplete.")
+        elif not job.artifacts:
+            notices.append("未发布、未入库。 / Not published.")
+        result["answer"] = "\n\n".join(notices + [result.get("answer") or ""])
+
     async def _run_job_async(self, job: AgentJob, ctx: WorkspaceContext) -> None:
         """Background Agent task. Survives SSE disconnects; persists to DB on completion."""
         packaging_requested = bool(job.input_manifest)
@@ -630,6 +669,11 @@ class PackageSearchChatService:
                 task["packaging_requested"] = True
                 task["projects"] = job.project_catalog
                 task["run_id"] = job.run_id
+                if job.share_root:
+                    task["share_output"] = f"package_plan/{job.run_id}"
+                    if re.search(r"试打|不发布|不入库|dry[ -]?run|do not publish", job.question, re.I):
+                        task["share_dry_run"] = True
+                        ctx.metadata.pop("packaging_publisher", None)
                 self._write_json_atomic(Path(ctx.task_json_path), task)
 
             result = await asyncio.to_thread(
@@ -640,6 +684,10 @@ class PackageSearchChatService:
                 job.clarification,
             )
             if packaging_requested and isinstance(result, dict):
+                if job.share_root and not job.cancel_event.is_set() and (
+                    job.artifacts or result.get("status") == "ok"
+                ):
+                    await self._save_shared_outputs(job, ctx, result)
                 result["packaging"] = True
                 if job.artifacts:
                     result["artifacts"] = list(job.artifacts)
@@ -650,6 +698,11 @@ class PackageSearchChatService:
                     result["status"] = "ok"
                     result["error_kind"] = None
                     result["answer"] = result.get("answer") or "整包已发布 / Package published."
+                elif result.get("shared_packages") and task.get("share_dry_run") and not job.error:
+                    result["status"] = "ok"
+                    result["error_kind"] = None
+                    result["recommended_package_ids"] = []
+                    result["relevant_package_ids"] = []
                 elif result.get("status") not in {"cancelled", "error", "out_of_scope"}:
                     result["status"] = "error"
                     result["error_kind"] = "package_not_published"
@@ -838,6 +891,7 @@ class PackageSearchChatService:
         # Record success before ancillary workspace persistence can fail.
         job.confirmed_plan = signed
         job.artifacts = [artifact]
+        job.published_path = Path(plan["artifact_path"])
         task = json.loads(Path(ctx.task_json_path).read_text(encoding="utf-8"))
         registry_project = next(p for p in job.project_catalog if p["project_code"] == plan["project_code"])
         self._bind_confirmed_project(job, ctx, task, registry_project=registry_project, confirmed_plan=signed)
@@ -1572,6 +1626,8 @@ class PackageSearchChatService:
         """Remove every value that can make PackageSearchAgent expose builder authority."""
         for key in set(PACKAGING_TASK_VALUE_KEYS) | {
             "input_count",
+            "share_output",
+            "share_dry_run",
             "package_catalog_path",
             "package_plan_hash",
         }:

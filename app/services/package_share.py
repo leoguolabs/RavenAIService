@@ -83,3 +83,38 @@ def _is_component(path: Path, question: str) -> bool:
     return name == "script.txt" or path.suffix.lower() in {
         ".bin", ".bsp", ".img", ".ssbl", ".deb", ".itb", ".bit",
     }
+
+
+def save_package(workspace: Path, artifact: Path, root: Path, expected_digest: str = "") -> dict:
+    """Only send a regular workspace file. The writer chooses the destination basename."""
+    import hashlib
+    import json
+    import socket
+
+    from app.services.agent_package_service import workspace_file
+    from app.services.package_share_writer import MAX_BYTES, NAME, SOCKET
+
+    path = workspace_file(workspace, artifact)
+    if not NAME.fullmatch(path.name):
+        raise ValueError("Invalid shared archive name")
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as src:
+        info = os.fstat(src.fileno())
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= MAX_BYTES or info.st_nlink != 1:
+            raise ValueError("Invalid shared archive")
+        digest = hashlib.file_digest(src, "sha256").hexdigest()
+        if expected_digest and expected_digest != digest:
+            raise ValueError("Published package changed")
+        src.seek(0)
+        header = {"name": path.name, "size": info.st_size, "sha256": digest}
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(300)
+            client.connect(SOCKET)
+            client.sendall(json.dumps(header).encode() + b"\n")
+            client.sendfile(src, count=info.st_size)
+            with client.makefile("rb") as response:
+                saved = json.loads(response.readline(1024))
+        if saved.get("sha256") != digest or saved.get("name") not in {
+            path.name, f"{path.name[:-7]}_{digest[:12]}.tar.gz"
+        }:
+            raise ValueError("Shared package not verified")
+        return {"path": str(root / saved["name"]), "sha256": digest, "size": info.st_size}

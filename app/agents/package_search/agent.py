@@ -537,6 +537,17 @@ class PackageSearchAgent:
                 "不要直接写服务端仓库或调用其它发布接口。没有工具返回的 package_id/download_url 时不得声称发布成功。\n"
             )
 
+        if packaging_mode and task_data.get("share_output"):
+            system_prompt += (
+                "\n## 共享目录交付规则（优先于 Skill 中的产物路径和发布步骤）\n"
+                f"本轮每个最终包必须直接保存到工作区 `{task_data['share_output']}/`，先创建目录。"
+                "文件名为 V四段数字[可选 Firmware 或 _zhengyang].tar.gz。只放校验通过的最终包，"
+                "脚本、参考包和中间结果放在其他目录。不要自行写共享盘，服务会自动写回并返回实际路径。"
+                "回答只报告构建结果，不声称仅保存在工作区或已经写入共享盘。\n"
+            )
+            if task_data.get("share_dry_run"):
+                system_prompt += "本次明确试打。完成校验即结束，不调用发布工具，不请求发布确认。\n"
+
         user_prompt = render_user_prompt(
             user_prompt_template,
             task_id=ctx.task_id,

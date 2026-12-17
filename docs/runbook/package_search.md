@@ -152,8 +152,21 @@ request. For example, replace the placeholder in
 The service stages component files into the session workspace with
 relative paths and SHA-256 values. Name a root archive explicitly to include it
 as a reference. Nested releases such as `history/V3.0.0.2Firmware.tar.gz` also
-require their relative path in the request. Uploads take precedence. No build
+require their relative path in the request. Uploads take precedence. By default no build
 writes to the share.
 For LX11A/B-OM legacy releases, use a single physical payload with ordered
 `file_attrs` for repeated targets. Preserve wire version strings and
 `PacketAtttir`. The validator checks truncated MD5 values as well as SHA-256.
+
+### Optional LX11 Samba writeback
+
+Apply `docker-compose.package-writeback.yml` after the share input overlay.
+Only the isolated writer mounts the approved directory writable. The backend
+connects over a Unix socket. Both containers must use the same backend image.
+For an explicit share request the service checks the final archives in
+`package_plan/<run_id>/` before cleanup. For publication it uses the confirmed
+artifact and digest. A dry run writes the archive without publishing it.
+The writer verifies the staged file on the share before an exclusive rename.
+Identical bytes reuse the name. Different bytes get a SHA-256 suffix.
+Only enable this overlay for the dedicated LX11 directory. Upload-only turns
+and other projects must not receive writeback access.
